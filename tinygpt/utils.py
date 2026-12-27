@@ -172,20 +172,3 @@ def remove_orig_mod_prefix(state_dict):
         else:
             new_state_dict[key] = value
     return new_state_dict
-
-def map_swiglu_keys(state_dict):
-    """
-    Map swiglu keys from liger_kernel format to fallback format.
-    This handles the difference between:
-    - Saved: blocks.X.moe.experts.Y.swiglu.gate_proj.weight
-    - Expected: blocks.X.moe.experts.Y.gate_proj.weight
-    """
-    new_state_dict = {}
-    for key, value in state_dict.items():
-        if '.swiglu.' in key:
-            # Remove the .swiglu. part from the key
-            new_key = key.replace('.swiglu.', '.')
-            new_state_dict[new_key] = value
-        else:
-            new_state_dict[key] = value
-    return new_state_dict

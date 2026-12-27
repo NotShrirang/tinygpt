@@ -31,7 +31,7 @@ import torch
 import torch.nn.functional as F
 import tqdm
 
-from tinygpt import TinyGPT2, TinyGPT2Config, TinyGPT2_1Config, Tokenizer
+from tinygpt import TinyGPT2, TinyGPT2Config, Tokenizer
 
 DEFAULT_TASKS = "hellaswag,arc_easy,arc_challenge,piqa,winogrande,sciq,lambada_openai,wikitext"
 
@@ -67,8 +67,7 @@ def load_tinygpt(path, device):
     ckpt = torch.load(path, map_location="cpu", weights_only=False)
     state = ckpt.get("model_state_dict", ckpt) if isinstance(ckpt, dict) else ckpt
     state = {k.replace("_orig_mod.", ""): v for k, v in state.items()}
-    # Plain state_dicts carry no config, so pick the preset from the embedding width.
-    config = TinyGPT2_1Config() if state["lm_head.weight"].shape[1] == TinyGPT2_1Config.n_embd else TinyGPT2Config()
+    config = TinyGPT2Config()
     saved = ckpt.get("config", {}) if isinstance(ckpt, dict) else {}
     for k, v in saved.items():
         if hasattr(config, k) and not k.startswith("_") and not callable(v):

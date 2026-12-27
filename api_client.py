@@ -107,30 +107,11 @@ def main():
         print(f"   Tokens: {result['tokens_generated']}")
         print(f"   Speed: {result['tokens_per_second']} tokens/sec\n")
         
-        # Try MoE model if available
-        if any(model['name'] == 'tinygpt-moe' and model['loaded'] for model in models):
-            print("4. Generating text with TinyGPT-MoE...")
-            
-            result_moe = client.generate_text(
-                prompt=prompt,
-                model="tinygpt-moe",
-                max_new_tokens=80,
-                temperature=0.8
-            )
-            
-            print(f"   Prompt: {result_moe['prompt']}")
-            print(f"   Generated: {result_moe['generated_text']}")
-            print(f"   Model: {result_moe['model_used']}")
-            print(f"   Tokens: {result_moe['tokens_generated']}")
-            print(f"   Speed: {result_moe['tokens_per_second']} tokens/sec\n")
-        else:
-            print("4. TinyGPT-MoE model not available, skipping...\n")
-        
         # Performance comparison
-        print("5. Performance comparison...")
+        print("4. Performance comparison...")
         test_prompt = "The dragon flew over the castle and"
-        
-        for model_name in ["tinygpt", "tinygpt-moe"]:
+
+        for model_name in ["tinygpt", "tinygpt2"]:
             if any(m['name'] == model_name and m['loaded'] for m in models):
                 start_time = time.time()
                 result = client.generate_text(

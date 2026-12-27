@@ -15,7 +15,7 @@ import re
 import tqdm
 from collections import Counter
 from datasets import load_dataset
-from tinygpt import TinyGPT2, TinyGPT2Config, TinyGPT2_1Config, Tokenizer
+from tinygpt import TinyGPT2, TinyGPT2Config, Tokenizer
 
 
 # Prompt template (same as SFT)
@@ -41,12 +41,6 @@ EVAL_PROMPTS = [
     "What causes earthquakes?",
     "How do airplanes fly?",
 ]
-
-
-def get_model_config(config_name):
-    if config_name == "v2.1":
-        return TinyGPT2_1Config()
-    return TinyGPT2Config()
 
 
 def parse_hh_rlhf_dialogue(text):
@@ -207,11 +201,11 @@ def dpo_loss(policy_chosen_logps, policy_rejected_logps,
     return loss, reward_accuracies, chosen_reward_mean, rejected_reward_mean
 
 
-def load_sft_model(checkpoint_path, device, config_name="default"):
+def load_sft_model(checkpoint_path, device):
     """Load an SFT checkpoint."""
     checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=False)
 
-    config = get_model_config(config_name)
+    config = TinyGPT2Config()
 
     saved_config = checkpoint.get('config', {})
     for k, v in saved_config.items():
@@ -239,7 +233,7 @@ def print_banner(args, config, info, train_size, val_size, total_steps, dpo_dir)
 
     print(f"\n{'='*60}")
     print(f"  TinyGPT — Direct Preference Optimization (DPO)")
-    print(f"  Model: TinyGPT2 {'v2.1 (~315M)' if args.config == 'v2.1' else 'default (~95M)'}")
+    print(f"  Model: TinyGPT2 (~95M)")
     print(f"{'='*60}")
     print(f"  Device:         {device_name} ({vram} VRAM)")
     print(f"\n  SFT Checkpoint:")
@@ -428,7 +422,7 @@ def train(args):
 
     # Load SFT model as policy
     print("Loading SFT checkpoint as policy model...")
-    policy_model, tokenizer, config, info = load_sft_model(args.checkpoint, device, args.config)
+    policy_model, tokenizer, config, info = load_sft_model(args.checkpoint, device)
     # No dropout: with it, policy and reference log-probs differ even before any update.
     for m in policy_model.modules():
         if isinstance(m, nn.Dropout):
@@ -436,7 +430,7 @@ def train(args):
 
     # Load SFT model as reference (frozen)
     print("Loading SFT checkpoint as reference model (frozen)...")
-    ref_model, _, _, _ = load_sft_model(args.checkpoint, device, args.config)
+    ref_model, _, _, _ = load_sft_model(args.checkpoint, device)
     ref_model.eval()
     for param in ref_model.parameters():
         param.requires_grad = False
@@ -742,8 +736,6 @@ if __name__ == "__main__":
     parser.add_argument("--gradient_accumulation_steps", type=int, default=16, help="Gradient accumulation steps (default: 16)")
     parser.add_argument("--eval_interval", type=int, default=200, help="Evaluate every N optimizer steps (default: 200)")
     parser.add_argument("--device", type=str, default=None, help="Device: cuda or cpu (default: auto)")
-    parser.add_argument("--config", type=str, default="default", choices=["default", "v2.1"],
-                        help="Model config: 'default' (95M) or 'v2.1' (315M)")
     parser.add_argument("--dataset", type=str, default="hh", choices=["hh", "rag"],
                         help="'hh' (Anthropic HH-RLHF) or 'rag' (grounded answers, pairs built from the SFT model)")
     parser.add_argument("--rag_marco", type=int, default=15_000, help="RAG: MS MARCO validation queries to read")

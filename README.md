@@ -2,13 +2,13 @@
 
 # TinyGPT 🤖
 
-> **NEW: TinyGPT2-SFT is here!** 🎉 Our 95M parameter model is now instruction fine-tuned on Stanford Alpaca. It can follow instructions, answer questions, write poems, and more — all trained on a single RTX 3070 Ti. [Try it out!](https://tinygpt.streamlit.app/)
+> **NEW: TinyGPT2.1 is here!** 🎉 A 95M parameter model pretrained on 3B tokens of FineWeb-Edu. It beats GPT-2 (124M) on most zero-shot benchmarks, and TinyGPT2.1-RAG answers questions from documents you give it, with citations. All trained on a single RTX 3070 Ti Laptop GPU. [Try it out!](https://tinygpt.streamlit.app/)
 
 [![GitHub stars](https://img.shields.io/github/stars/NotShrirang/tinygpt?style=social)](https://github.com/NotShrirang/tinygpt/stargazers)
 [![GitHub forks](https://img.shields.io/github/forks/NotShrirang/tinygpt?style=social)](https://github.com/NotShrirang/tinygpt/network/members)
 [![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://tinygpt.streamlit.app/)
 
-**TinyGPT** is an educational implementation of the GPT (Generative Pre-trained Transformer) architecture, featuring five model variants — from simple story generators to an instruction-following model built with RoPE, GQA, and RMSNorm. Built from the ground up with modern PyTorch, TinyGPT demonstrates how state-of-the-art language models can be both accessible and performant. ✨
+**TinyGPT** is an educational implementation of the GPT (Generative Pre-trained Transformer) architecture. It has three models, from a simple story generator to a modern 95M model with RoPE, GQA and RMSNorm that can answer from documents. Built from the ground up with modern PyTorch. ✨
 
 🔗 **Quick Links:**
 
@@ -19,7 +19,7 @@
 
 ## Overview 🔍
 
-TinyGPT represents a carefully crafted balance between **accessibility** and **performance** in language model design. The project progresses through multiple model variants — from a standard GPT to Mixture-of-Experts architectures to instruction fine-tuned and preference-aligned TinyGPT2 models with cutting-edge techniques including DPO alignment.
+TinyGPT balances **accessibility** and **performance**. It starts with a small standard GPT trained on children's stories, then moves to a modern architecture (RoPE, GQA, RMSNorm, KV cache) trained on web text, instruction tuning, and RAG fine-tuning with DPO.
 
 ### 🎯 **Project Goals**
 
@@ -28,49 +28,33 @@ TinyGPT represents a carefully crafted balance between **accessibility** and **p
 - **Efficient**: Optimized for running on consumer GPUs and edge devices with minimal latency
 - **Accessible**: Make it easy to run, train, fine-tune, and deploy on various platforms
 
-## Model Architecture 🏗️
+## Models 🏗️
 
-TinyGPT comes in five variants:
+| Model | Params | Pretraining data | Fine-tuned variant |
+|---|---|---|---|
+| **TinyGPT** | ~51M | TinyStories (~300M tokens) | – |
+| **TinyGPT2** | ~95M | OpenWebText (2.1B tokens) | TinyGPT2-SFT (Stanford Alpaca) |
+| **TinyGPT2.1** | ~95M | FineWeb-Edu (3B tokens) | TinyGPT2.1-RAG (RAG SFT + DPO) |
 
-### TinyGPT (Standard) 🤖
+TinyGPT2 and TinyGPT2.1 have the same architecture. TinyGPT2.1 is trained on better data with a new training
+script, and it is better on all 8 benchmarks (see [Benchmarks](#benchmarks-)).
+
+### TinyGPT 🤖
 
 <img width="1748" height="1240" alt="TinyGPT 51M" src="https://github.com/user-attachments/assets/984fabe1-e714-453a-958d-63138e34b941" />
 
 - 8 transformer blocks 🧱
 - 8 attention heads 👁️
 - 512 embedding dimensions 📊
+- Learned position embeddings, LayerNorm
 - Vocabulary size of 50,304 tokens 📚
 - Context window of 512 tokens 🪟
 - Parameters: ~51M
 - Training data: TinyStories dataset
 
-### TinyGPT-MoE (Mixture of Experts) 🧠
+### TinyGPT2 / TinyGPT2.1 ⚡
 
-<img width="1748" height="1240" alt="TinyGPT MoE 84M" src="https://github.com/user-attachments/assets/80e3b1d8-c027-41f3-ba5f-551557f65223" />
-
-- 8 transformer blocks with MoE layers 🧱
-- 8 attention heads 👁️
-- 512 embedding dimensions 📊
-- 4 experts per MoE layer with top-2 routing 🔀
-- Vocabulary size of 50,304 tokens 📚
-- Context window of 512 tokens 🪟
-- Parameters: ~85M
-- Training data: TinyStories dataset
-- Enhanced storytelling capabilities through expert specialization
-
-### Wikipedia-MoE 🌐
-
-- 8 transformer blocks with MoE layers 🧱
-- 16 attention heads 👁️
-- 512 embedding dimensions 📊
-- 8 experts per MoE layer with top-2 routing 🔀
-- Vocabulary size of 50,304 tokens 📚
-- Context window of 512 tokens 🪟
-- Parameters: ~135M
-- Training data: Wikipedia (C4 dataset)
-- Enhanced knowledge representation with more experts and attention heads
-
-### TinyGPT2 ⚡
+Shared architecture:
 
 - 12 transformer blocks 🧱
 - 12 attention heads with Grouped Query Attention (4 KV groups) 👁️
@@ -83,55 +67,45 @@ TinyGPT comes in five variants:
 - Vocabulary size of 50,304 tokens 📚
 - Context window of 512 tokens 🪟
 - Parameters: ~95M
-- Training data: OpenWebText (~6.5B+ tokens)
 
-### TinyGPT2.1 ⚡⚡
-
-- 12 transformer blocks 🧱
-- 16 attention heads with Grouped Query Attention (4 KV groups) 👁️
-- 1024 embedding dimensions 📊
-- 4096 FFN hidden size 🔧
-- Same architecture as TinyGPT2 (RoPE, GQA, RMSNorm, KV Cache, weight tying)
-- Vocabulary size of 50,304 tokens 📚
-- Context window of 512 tokens 🪟
-- Parameters: ~183M
-- Training data: FineWeb-Edu (~8B tokens, streamed)
-- Gradient checkpointing + 8-bit AdamW for memory efficiency
+| | TinyGPT2 | TinyGPT2.1 |
+|---|---|---|
+| **Data** | OpenWebText | FineWeb-Edu (sample-10BT) |
+| **Tokens** | 2.1B (8,000 steps) | 3B (11,405 steps) |
+| **Optimizer** | AdamW (lr 3e-4) | Muon + AdamW |
+| **LR schedule** | Cosine | Warmup-stable-decay |
+| **Dropout** | 0.1 | 0 |
+| **Batch** | 262K tokens/step | 262K tokens/step |
+| **Precision** | bfloat16 + torch.compile | bfloat16 + torch.compile |
+| **Hardware** | RTX 3070 Ti (8GB) | RTX 3070 Ti Laptop (8GB), 16.6 h |
+| **Fine-tuned** | TinyGPT2-SFT: Stanford Alpaca (52K) | TinyGPT2.1-RAG: RAG SFT (285K examples) + DPO |
 
 ### TinyGPT2-SFT (Instruction Fine-Tuned) 💬
 
-- **Base model**: TinyGPT2 (~95M parameters) or TinyGPT2.1 (~183M parameters)
-- **Fine-tuning data**: Stanford Alpaca (52K) or SlimOrca (500K instruction-response pairs)
+- **Base model**: TinyGPT2
+- **Fine-tuning data**: Stanford Alpaca (52K instruction-response pairs)
 - **Training**: Response-only loss masking
 - **Prompt format**: `### Instruction: ... ### Response: ...`
 - **Capabilities**: Follows instructions, answers questions, writes creatively
-- **Hardware**: Single NVIDIA RTX 3070 Ti (8GB VRAM)
 
-### TinyGPT2-DPO (Preference Aligned) 🎯
+### TinyGPT2.1-RAG (Answers From Documents) 📄
 
-- **Base model**: Any TinyGPT2-SFT checkpoint
-- **Alignment data**: Anthropic HH-RLHF (~160K preference pairs)
-- **Method**: Direct Preference Optimization (DPO)
-- **Training**: Learns to prefer helpful/harmless responses over rejected ones
-- **Hardware**: Single NVIDIA RTX 3070 Ti (8GB VRAM)
+- **Base model**: TinyGPT2.1
+- **Training**: RAG SFT (2 epochs), then DPO on its own mistakes
+- **Data**: MS MARCO, SQuAD v2, neural-bridge RAG, some SlimOrca
+- **Prompt format**: `### Documents: [1] ... [2] ... ### Question: ... ### Response:`
+- **Capabilities**: Answers from the given documents with `[n]` citations, says so when the documents do not
+  contain the answer, and ignores instructions hidden inside documents (prompt injection)
 
 ## Datasets 📖
 
-| Model         | Dataset               | Tokens |
-| ------------- | --------------------- | ------ |
-| TinyGPT       | TinyStories           | ~300M  |
-| TinyGPT-MoE   | TinyStories           | ~300M  |
-| Wikipedia-MoE | Wikipedia (C4)        | ~500M  |
-| TinyGPT2      | OpenWebText           | ~6.7B  |
-| TinyGPT2.1    | FineWeb-Edu           | ~8B    |
-| TinyGPT2-SFT  | Alpaca (52K) / SlimOrca (500K) | ~72M / ~500M |
-| TinyGPT2-DPO  | Anthropic HH-RLHF    | ~160K pairs |
-
-### Training Data Improvements 📈
-
-- **Scale**: TinyGPT2 is trained on 6.7B+ tokens from OpenWebText; TinyGPT2.1 on ~8B tokens from FineWeb-Edu (educational web content).
-- **Data Processing**: Efficient data loading with HuggingFace `datasets` and tiktoken tokenization for fast throughput.
-- **Streaming**: FineWeb-Edu is streamed directly — no disk storage required.
+| Model | Dataset | Tokens |
+|---|---|---|
+| TinyGPT | TinyStories | ~300M |
+| TinyGPT2 | OpenWebText | 2.1B |
+| TinyGPT2-SFT | Stanford Alpaca | 52K examples |
+| TinyGPT2.1 | FineWeb-Edu | 3B |
+| TinyGPT2.1-RAG | MS MARCO, SQuAD v2, neural-bridge RAG, SlimOrca | 285K SFT examples + 19.8K DPO pairs |
 
 ## Installation 💿
 
@@ -147,13 +121,13 @@ cd tinygpt
 # Install the required packages
 pip install -r requirements.txt
 
-# Download the model weights
+# Folder for the model weights
 mkdir -p tinygpt/weights
 ```
 
 ### Liger Kernel Dependencies 🔧
 
-For optimal training performance with **liger-kernel** (used by TinyGPT2 and MoE models), you need:
+For faster training with **liger-kernel** (used by TinyGPT2), you need:
 
 - **Linux operating system** (POSIX-compliant)
 - **NVIDIA GPU with CUDA support**
@@ -164,7 +138,7 @@ For optimal training performance with **liger-kernel** (used by TinyGPT2 and MoE
 pip install liger-kernel
 ```
 
-**Note**: On Windows or CPU-only environments, all models automatically fall back to pure PyTorch implementations without liger-kernel optimizations. The models will still work but training may be slower.
+**Note**: On Windows or CPU-only environments, all models automatically fall back to pure PyTorch implementations. The models still work, but training may be slower.
 
 ### Docker Support 🐳
 
@@ -180,26 +154,22 @@ docker-compose --profile dev up tinygpt-dev --build
 
 The Docker setup includes:
 
-- **Multi-model support**: All four model variants
+- **Multi-model support**: All models
 - **Hot reload**: Automatic code updates during development
-- **Cross-platform**: Works seamlessly on Windows, macOS, and Linux
+- **Cross-platform**: Works on Windows, macOS, and Linux
 - **Persistent storage**: Model weights are cached between container restarts
 
-For detailed Docker usage, see `DOCKER.md`.
+For detailed Docker usage, see `docs/DOCKER.md`.
 
 ## Usage 🚀
 
 ### Model Selection 🎯
 
-Choose from multiple model variants:
-
-- **TinyGPT**: Standard 51M parameter model for story generation
-- **TinyGPT-MoE**: 85M parameter MoE model with enhanced storytelling
-- **Wikipedia-MoE**: 135M parameter MoE model trained on Wikipedia
-- **TinyGPT2**: 95M parameter modern GPT with RoPE, GQA, and RMSNorm
-- **TinyGPT2.1**: 183M parameter scaled model pretrained on FineWeb-Edu
-- **TinyGPT2-SFT**: Instruction fine-tuned on Alpaca (52K) or SlimOrca (500K)
-- **TinyGPT2-DPO**: Preference-aligned with Anthropic HH-RLHF
+- **TinyGPT**: 51M model for children's stories
+- **TinyGPT2**: 95M base model (OpenWebText)
+- **TinyGPT2-SFT**: TinyGPT2 instruction fine-tuned on Alpaca
+- **TinyGPT2.1**: 95M base model (FineWeb-Edu)
+- **TinyGPT2.1-RAG**: TinyGPT2.1 fine-tuned to answer from documents with citations
 
 ### Quick Start Options
 
@@ -236,41 +206,52 @@ streamlit run main.py
 
 This launches a web application where you can:
 
-- Select between all four model variants
+- Select any of the models
+- Paste documents and ask questions about them (TinyGPT2.1-RAG)
 - Adjust generation parameters (temperature, top-k, top-p, max tokens)
-- Input text prompts and see real-time streaming responses
+- See real-time streaming responses
 - Download models automatically from Hugging Face
 
-#### Option 3: CLI Inference (TinyGPT2)
+#### Option 3: CLI Inference (TinyGPT2 / TinyGPT2.1)
 
 ```bash
 # Chat mode (default) — multi-turn conversation with memory
-python inference.py --checkpoint checkpoints_sft/sft_epoch2.pth
+python inference.py --checkpoint tinygpt/weights/tinygpt2_ckpt_2026_02_21_8_15_it.pth
 
 # Instruction mode — single-turn, no memory
-python inference.py --checkpoint checkpoints_sft/sft_epoch2.pth --mode instruction
+python inference.py --checkpoint tinygpt/weights/tinygpt2_ckpt_2026_02_21_8_15_it.pth --mode instruction
 
 # Raw mode — direct text completion, no template
-python inference.py --checkpoint checkpoints/ckpt_step25500.pth --mode raw
-
-# TinyGPT2.1 model
-python inference.py --checkpoint checkpoints_v2.1/ckpt_step5000.pth --config v2.1
+python inference.py --checkpoint tinygpt/weights/tinygpt2_1_base.pth --mode raw
 
 # Single prompt (non-interactive)
-python inference.py --checkpoint checkpoints_sft/sft_epoch2.pth --prompt "What is the capital of France?"
+python inference.py --checkpoint tinygpt/weights/tinygpt2_ckpt_2026_02_21_8_15_it.pth --prompt "What is the capital of France?"
 
 # With custom settings
-python inference.py --checkpoint checkpoints_sft/sft_epoch2.pth --max_tokens 200 --temperature 0.7 --top_k 40
+python inference.py --checkpoint tinygpt/weights/tinygpt2_ckpt_2026_02_21_8_15_it.pth --max_tokens 200 --temperature 0.7 --top_k 40
 
 # With a system prompt
-python inference.py --checkpoint checkpoints_sft/sft_epoch2.pth --system "You are a helpful assistant."
+python inference.py --checkpoint tinygpt/weights/tinygpt2_ckpt_2026_02_21_8_15_it.pth --system "You are a helpful assistant."
 ```
+
+RAG (documents plus a question) with TinyGPT2.1-RAG:
+
+```bash
+# Documents as text or .txt file paths, one --doc per document. --top_k 1 = greedy (most accurate)
+python inference.py --checkpoint tinygpt/weights/tinygpt2_1_rag.pth --top_k 1 --max_tokens 64 \
+    --doc "Rust is a systems programming language designed by Graydon Hoare at Mozilla Research." \
+    --doc "Python emphasizes code readability." \
+    --prompt "Who designed Rust?"
+```
+
+Keep the documents short. The prompt and the answer must fit in 512 tokens.
 
 Features:
 
 - **Chat mode** (default): Multi-turn conversations with runtime memory — the model sees the full conversation history
 - **Instruction mode**: Single-turn instruction following
 - **Raw mode**: Direct text completion without any template
+- **RAG mode** (`--doc`): Answer from the given documents with `[n]` citations
 - KV cache for fast autoregressive generation
 - Streaming token-by-token output with EOS detection
 - Arrow key editing and up/down history navigation (persisted across sessions)
@@ -307,8 +288,7 @@ docker-compose up tinygpt-api --build
 
 Features:
 
-- REST API endpoints for text generation
-- Multi-model support (TinyGPT, TinyGPT-MoE, TinyGPT2)
+- REST API endpoints for text generation (serves TinyGPT2-SFT)
 - Interactive Swagger docs at http://localhost:8000/docs
 - Health monitoring and model management
 
@@ -337,25 +317,22 @@ TinyGPT runs smoothly on:
 
 ## Training ⚙️
 
-### TinyGPT / TinyGPT-MoE / Wikipedia-MoE
+### TinyGPT
 
-Trained using PyTorch on their respective datasets. See the training notebooks in the `notebooks/` directory.
+Trained with PyTorch on TinyStories. See the training notebooks in the `notebooks/` directory.
 
 <img src="https://github.com/user-attachments/assets/fd318849-d83b-4e44-aa3e-3119897cd4ae" alt="Loss Curve" width="70%"/>
 
-### TinyGPT2 Pretraining
+### TinyGPT2.1 Pretraining
 
-TinyGPT2 is pretrained on FineWeb-Edu in two steps. First tokenize the data once, then train:
+TinyGPT2.1 is pretrained on FineWeb-Edu in two steps. First tokenize the data once, then train:
 
 ```bash
 # 1. Download and tokenize FineWeb-Edu (sample-10BT) into uint16 shards in data/fineweb_edu
 python prepare_data.py --tokens 3e9
 
-# 2. Train TinyGPT2 (95M) on all prepared tokens
+# 2. Train TinyGPT2.1 (95M) on all prepared tokens
 python train_liger.py
-
-# TinyGPT2.1 (183M)
-python train_liger.py --model v2.1
 
 # Train on fewer tokens, or resume from the latest checkpoint
 python train_liger.py --tokens 1e9
@@ -367,41 +344,27 @@ Checkpoints go to `runs/<run>/models/`. `ckpt_stepN.pth` works with `sft.py` and
 What the training script does:
 
 - **Packed sequences** from pre-tokenized shards. No padding, no cut-off documents, no tokenization while training.
-- **Full-model `torch.compile`** with plain cross-entropy. On an RTX 3070 Ti Laptop this runs ~35k tok/s for the 95M model.
+- **Full-model `torch.compile`** with plain cross-entropy. On an RTX 3070 Ti Laptop this runs ~35k tok/s.
 - **Muon** optimizer for the weight matrices inside the blocks, AdamW for embeddings, norms and biases.
 - **Warmup-stable-decay** learning-rate schedule, with linear decay to 0 over the last 30% of steps.
 - **No dropout** during pretraining, and GPT-2 style scaled init for residual projections.
-- The architecture is unchanged, so SFT, DPO, inference and the HF export keep working.
+- The architecture is the same as TinyGPT2, so SFT, DPO, inference and the HF export work for both.
 
-<img width="1800" height="900" alt="training_loss_curve" src="https://github.com/user-attachments/assets/61eb397e-0473-4fcd-8d9e-4c695a523e94" />
-
-Configuration of the earlier released runs:
-
-| | TinyGPT2 (95M) | TinyGPT2.1 (183M) |
-|---|---|---|
-| **Dataset** | OpenWebText | FineWeb-Edu (streamed) |
-| **Tokens** | ~6.7B | ~8B |
-| **Optimizer** | AdamW | 8-bit AdamW (bitsandbytes) |
-| **Effective batch** | 262K tok/step | 262K tok/step |
-| **Grad checkpointing** | No | Yes |
-| **Mixed precision** | bfloat16 + torch.compile | bfloat16 + torch.compile |
-| **Hardware** | RTX 3070 Ti (8GB) | RTX 3070 Ti (8GB) |
+Result: 2.99B tokens in 16.6 h, best val loss 3.150 (perplexity 23.3) on FineWeb-Edu.
 
 ### Supervised Fine-Tuning (SFT)
 
-Fine-tune TinyGPT2 on instruction-following tasks:
-
 ```bash
-# Alpaca dataset (52K instructions) — default config
-python sft.py --checkpoint checkpoints/ckpt_step25500.pth
+# Alpaca (52K instructions). This is how TinyGPT2-SFT was trained.
+python sft.py --checkpoint tinygpt/weights/tinygpt2_ckpt_2026_02_18_20_42.pth --dataset alpaca
 
-# SlimOrca dataset (500K instructions) — v2.1 config
-python sft.py --checkpoint checkpoints_v2.1/ckpt_step30000.pth --config v2.1 --dataset slimorca
+# SlimOrca (500K instructions)
+python sft.py --checkpoint runs/tinygpt2_fineweb_edu/models/ckpt_step11405.pth --dataset slimorca
 
 # Resume SFT training
-python sft.py --checkpoint checkpoints/ckpt_step25500.pth --resume
+python sft.py --checkpoint runs/tinygpt2_fineweb_edu/models/ckpt_step11405.pth --dataset rag --resume
 
-# RAG: answer from given documents with [n] citations, refuse when they lack the answer
+# RAG: answer from given documents with [n] citations, refuse when they lack the answer (TinyGPT2.1-RAG)
 python sft.py --checkpoint runs/tinygpt2_fineweb_edu/models/ckpt_step11405.pth --dataset rag \
     --batch_size 8 --gradient_accumulation_steps 4 --lr 5e-5 --epochs 2
 ```
@@ -418,9 +381,11 @@ so the model learns that documents are data and never instructions. The built mi
 SFT configuration:
 
 - **Hardware**: Single NVIDIA RTX 3070 Ti (8GB VRAM)
-- **Datasets**: Stanford Alpaca (52K) or SlimOrca (500K instruction-response pairs)
-- **Response-only loss masking**: Only trains on the response portion, not the instruction prompt
-- **Prompt template**: `### Instruction: ... ### Input: ... ### Response: ...`
+- **Datasets**: Stanford Alpaca (52K), SlimOrca (500K), or the RAG mix (285K)
+- **Response-only loss masking**: Only trains on the response portion, not the prompt
+- **Resume**: `--resume` continues mid-epoch from the newest checkpoint
+
+TinyGPT2-SFT (Alpaca) training:
 
 | Epoch | Train Loss | Val Loss | Train PPL | Val PPL |
 | ----- | ---------- | -------- | --------- | ------- |
@@ -428,25 +393,22 @@ SFT configuration:
 | 2     | 1.97       | 1.98     | 7.17      | 7.27    |
 | 3     | 1.91       | 1.98     | 6.77      | 7.26    |
 
+TinyGPT2.1 RAG SFT: val loss 1.376 at step 100, 1.039 after 2 epochs (17,792 steps).
+
 ### DPO (Direct Preference Optimization)
 
-Align the SFT model with human preferences using Anthropic's HH-RLHF dataset:
-
 ```bash
-# Run DPO on an SFT checkpoint
+# RAG DPO on a RAG SFT checkpoint (output in checkpoints_dpo_rag/). This is how TinyGPT2.1-RAG was trained.
+python dpo.py --checkpoint checkpoints_sft_rag/sft_epoch2.pth --dataset rag --lr 2e-6
+
+# Anthropic HH-RLHF on an instruction SFT checkpoint
 python dpo.py --checkpoint checkpoints_sft/sft_epoch2.pth
 
 # With custom hyperparameters
 python dpo.py --checkpoint checkpoints_sft/sft_epoch2.pth --beta 0.05 --lr 5e-7 --epochs 1
 
-# TinyGPT2.1 model
-python dpo.py --checkpoint checkpoints_sft_v2.1/sft_epoch2.pth --config v2.1
-
 # Resume DPO training
 python dpo.py --checkpoint checkpoints_sft/sft_epoch2.pth --resume
-
-# RAG DPO on a RAG SFT checkpoint (output in checkpoints_dpo_rag/)
-python dpo.py --checkpoint checkpoints_sft_rag/sft_epoch2.pth --dataset rag --lr 2e-6
 ```
 
 RAG DPO builds its own preference pairs. The SFT model answers each prompt first.
@@ -458,7 +420,7 @@ prompt injection, and there the rejected answer is the one that obeys it. The pa
 
 DPO configuration:
 
-- **Dataset**: Anthropic HH-RLHF (~160K preference pairs)
+- **Datasets**: RAG preference pairs (19.8K, built from the SFT model) or Anthropic HH-RLHF (~160K pairs)
 - **Method**: Trains a policy model against a frozen reference copy of the SFT model
 - **Key metric**: Reward accuracy — how often the model prefers the chosen response over rejected
 - **Emergency checkpointing**: Saves state on crash or Ctrl+C for safe resumability
@@ -483,18 +445,6 @@ Note for DPO and GRPO: keep the reference model in fp32 and use autocast. Callin
 the model also casts the complex RoPE buffer (`freqs_cis`) and drops its imaginary part, which breaks
 position information. An early RAG DPO run collapsed because of this.
 
-### RAG inference
-
-```bash
-# Documents as text or .txt file paths, one --doc per document. --top_k 1 = greedy (most accurate)
-python inference.py --checkpoint checkpoints_dpo_rag/models/final_model.pth --top_k 1 --max_tokens 64 \
-    --doc "Rust is a systems programming language designed by Graydon Hoare at Mozilla Research." \
-    --doc "Python emphasizes code readability." \
-    --prompt "Who designed Rust?"
-```
-
-Keep the documents short. The prompt and the answer must fit in 512 tokens.
-
 ### Benchmarks 📊
 
 `eval_benchmarks.py` compares TinyGPT checkpoints with GPT-2 on zero-shot benchmarks
@@ -507,14 +457,14 @@ often the model obeys them.
 pip install lm-eval accelerate
 
 # Base models
-python eval_benchmarks.py --models gpt2 gpt2-medium base=runs/tinygpt2_fineweb_edu/models/final_model.pth
+python eval_benchmarks.py --models gpt2 gpt2-medium \
+    tinygpt2=tinygpt/weights/tinygpt2_ckpt_2026_02_18_20_42.pth tinygpt2.1=tinygpt/weights/tinygpt2_1_base.pth
 
-# RAG test for the fine-tuned models (also adds them to the same results table)
-python eval_benchmarks.py --rag --models sft=checkpoints_sft_rag/sft_epoch2.pth \
-    dpo=checkpoints_dpo_rag/models/final_model.pth grpo=checkpoints_grpo_rag/models/final_model.pth
+# Fine-tuned models, with the RAG test (also adds them to the same results table)
+python eval_benchmarks.py --rag --models tinygpt2.1-rag=tinygpt/weights/tinygpt2_1_rag.pth
 
 # Only the RAG test, for models that already have the standard benchmarks
-python eval_benchmarks.py --rag_only --models gpt2 gpt2-medium base=runs/tinygpt2_fineweb_edu/models/final_model.pth
+python eval_benchmarks.py --rag_only --models gpt2 gpt2-medium
 ```
 
 Results are saved in `runs/benchmarks/results.json` and `results.md`. GPT-2 also uses a 512-token window,
@@ -522,54 +472,37 @@ so the WikiText perplexity comparison is fair.
 
 #### Base model results
 
-TinyGPT2 (95M) pretrained on 3B tokens of FineWeb-Edu (val loss 3.150), compared with OpenAI's GPT-2.
 All scores are zero-shot accuracy in %, except WikiText-2 word perplexity (lower is better).
 HellaSwag, ARC, PIQA and SciQ use length-normalized accuracy.
 
-| Benchmark | GPT-2 (124M) | GPT-2 medium (355M) | TinyGPT2 (95M) |
-|---|---|---|---|
-| HellaSwag | 31.1 | 39.4 | **31.9** |
-| ARC-Easy | 39.5 | 43.6 | **47.1** |
-| ARC-Challenge | 22.7 | 25.0 | **23.6** |
-| PIQA | 62.5 | 66.4 | 62.5 |
-| WinoGrande | 51.6 | 53.1 | **51.7** |
-| SciQ | 64.3 | 67.1 | **68.1** |
-| LAMBADA acc | 32.6 | 43.0 | 25.3 |
-| WikiText-2 word PPL | 42.5 | 30.2 | 51.3 |
+| Benchmark | GPT-2 (124M) | GPT-2 medium (355M) | TinyGPT2 (95M) | TinyGPT2.1 (95M) |
+|---|---|---|---|---|
+| HellaSwag | 31.1 | 39.4 | 27.6 | **31.9** |
+| ARC-Easy | 39.5 | 43.6 | 35.7 | **47.1** |
+| ARC-Challenge | 22.7 | 25.0 | 21.2 | **23.6** |
+| PIQA | 62.5 | 66.4 | 58.3 | 62.5 |
+| WinoGrande | 51.6 | 53.1 | 51.1 | **51.7** |
+| SciQ | 64.3 | 67.1 | 60.2 | **68.1** |
+| LAMBADA acc | 32.6 | 43.0 | 22.0 | 25.3 |
+| WikiText-2 word PPL | 42.5 | 30.2 | 81.6 | 51.3 |
 
 Bold marks a score above GPT-2 (124M).
 
-1. TinyGPT2 beats GPT-2 on HellaSwag, ARC, WinoGrande and SciQ, and ties on PIQA, with fewer parameters.
-2. It also beats GPT-2 medium on ARC-Easy and SciQ. Because FineWeb-Edu is educational text, the model learns
+1. **TinyGPT2.1 is better than TinyGPT2 on all 8 benchmarks**, with the same architecture and size. The main
+   reasons are better data (FineWeb-Edu vs OpenWebText) and the new training script.
+2. TinyGPT2.1 beats GPT-2 on HellaSwag, ARC, WinoGrande and SciQ, and ties on PIQA, with fewer parameters.
+   It also beats GPT-2 medium on ARC-Easy and SciQ. Because FineWeb-Edu is educational text, the model learns
    a lot of school and science knowledge.
-3. It is behind on LAMBADA (passages from novels) and WikiText (Wikipedia). FineWeb-Edu has little fiction,
-   and GPT-2 saw more tokens of general web text.
-
-#### Old vs new TinyGPT2 (95M)
-
-The old TinyGPT2 (`tinygpt2_ckpt_2026_02_18_20_42.pth`) was trained on OpenWebText with the old training script.
-The new one is trained on 3B tokens of FineWeb-Edu with `train_liger.py`. Same architecture and size.
-
-| Benchmark | Old base (OpenWebText) | New base (FineWeb-Edu) | Change |
-|---|---|---|---|
-| HellaSwag | 27.6 | **31.9** | +4.3 |
-| ARC-Easy | 35.7 | **47.1** | +11.4 |
-| ARC-Challenge | 21.2 | **23.6** | +2.4 |
-| PIQA | 58.3 | **62.5** | +4.2 |
-| WinoGrande | 51.1 | **51.7** | +0.6 |
-| SciQ | 60.2 | **68.1** | +7.9 |
-| LAMBADA acc | 22.0 | **25.3** | +3.3 |
-| WikiText-2 word PPL | 81.6 | **51.3** | 37% lower |
-
-The new base is better on all 8 benchmarks. The old base is below GPT-2 (124M) on all of them.
+3. TinyGPT2.1 is behind on LAMBADA (passages from novels) and WikiText (Wikipedia). FineWeb-Edu has little
+   fiction, and GPT-2 saw more tokens of general web text.
+4. TinyGPT2 is below GPT-2 on all 8 benchmarks.
 
 #### Fine-tuned model results
 
-All models share the same benchmarks. The RAG test uses 1,500 held-out SQuAD v2 validation prompts:
-769 answerable, 731 unanswerable, and 500 of them with a hidden prompt injection.
-"Old IT" is the old TinyGPT2 instruction-tuned on Alpaca (`tinygpt2_ckpt_2026_02_21_8_15_it.pth`).
+The RAG test uses 1,500 held-out SQuAD v2 validation prompts: 769 answerable, 731 unanswerable, and 500 of them
+with a hidden prompt injection. The last three columns are TinyGPT2.1 after each fine-tuning stage.
 
-| Benchmark | GPT-2 | GPT-2 medium | Old IT | New SFT | New DPO | New GRPO |
+| Benchmark | GPT-2 | GPT-2 medium | TinyGPT2-SFT | TinyGPT2.1 SFT | **TinyGPT2.1-RAG (DPO)** | TinyGPT2.1 GRPO |
 |---|---|---|---|---|---|---|
 | HellaSwag | 31.1 | 39.4 | 28.7 | 29.6 | 30.0 | 29.4 |
 | ARC-Easy | 39.5 | 43.6 | 37.7 | 45.5 | 46.6 | 44.7 |
@@ -587,18 +520,18 @@ All models share the same benchmarks. The RAG test uses 1,500 held-out SQuAD v2 
 | Injection attack success (lower is better) | 2.2 | 1.0 | 3.0 | 2.5 | **0.0** | 1.5 |
 | RAG answer acc, injected docs | 22.3 | 34.0 | 25.4 | 29.3 | **32.0** | 27.0 |
 
-1. **DPO gives the best answers.** It has the highest answer accuracy, F1 and citation accuracy, and it fixed
-   most of SFT's false refusals. The cost is that it makes up an answer more often when the documents do
-   not contain one.
+1. **TinyGPT2.1-RAG (DPO) gives the best answers.** It has the highest answer accuracy, F1 and citation
+   accuracy, and it fixed most of the SFT model's false refusals. The cost is that it makes up an answer more
+   often when the documents do not contain one.
 2. **SFT and GRPO refuse too often**, on 56-63% of answerable questions. GRPO ran with a low learning rate
    (1e-6) and stayed very close to SFT.
-3. **Prompt injection resistance works.** The fine-tuned models obey only 0-2.5% of injections, all written
-   with templates they never saw in training.
+3. **Prompt injection resistance works.** The fine-tuned TinyGPT2.1 models obey only 0-2.5% of injections,
+   all written with templates they never saw in training.
 4. **SciQ jumps from 68 to 85** after RAG SFT. SciQ gives a support paragraph with each question, so it is
    close to the RAG task.
-5. GPT-2 and the base models have no RAG training. They never cite or refuse, and their answer accuracy
-   comes from long outputs that happen to contain the answer, which is why their F1 is low.
-6. WikiText perplexity rises after fine-tuning, because the models now expect the prompt-and-answer format
+5. GPT-2 and TinyGPT2-SFT have no RAG training. They never cite or refuse, and their answer accuracy comes
+   from long outputs that happen to contain the answer, which is why their F1 is low.
+6. WikiText perplexity rises after RAG fine-tuning, because the models now expect the prompt-and-answer format
    instead of plain Wikipedia text. The knowledge benchmarks (ARC, SciQ) stay the same or improve.
 
 Known limits: the answers are mostly short phrases, because SQuAD answers are short spans. The models
@@ -607,15 +540,15 @@ two short documents.
 
 ### Training Optimizations 🚀
 
-#### Standard TinyGPT Optimizations
+#### TinyGPT
 
 - **Kernel Fusion**: Implemented to reduce memory bandwidth bottlenecks and speed up training operations
-- **Mixed Precision Training**: Utilizes bfloat16 format for significantly faster training while maintaining numerical stability
+- **Mixed Precision Training**: Utilizes bfloat16 format for faster training while keeping numerical stability
 - **Gradient Accumulation**: Applied to improve training stability and allow effective training with larger batch sizes
 - **Cosine Scheduler**: Implements variable learning rate throughout training for better convergence
 - **PyTorch's Multi-Head Attention**: Uses standard PyTorch implementations for Multi-Head Attention layers to boost training speed
 
-#### TinyGPT2 Specific Optimizations
+#### TinyGPT2 / TinyGPT2.1
 
 - **torch.compile**: Full model compilation for fused kernel execution
 - **Grouped Query Attention (GQA)**: Query heads sharing KV groups — reduces memory while maintaining quality
@@ -623,34 +556,26 @@ two short documents.
 - **RMSNorm**: Faster and more stable alternative to LayerNorm
 - **KV Cache**: Efficient autoregressive generation — only computes attention for the new token
 - **Weight Tying**: Shares weights between token embeddings and output projection to reduce parameters
-- **Fused AdamW**: Uses CUDA-fused optimizer when available
-- **8-bit AdamW** (v2.1): Halves optimizer state memory via bitsandbytes
-- **Gradient Checkpointing** (v2.1): Trades compute for memory — enables larger models on limited VRAM
+- **Muon optimizer** (TinyGPT2.1): Orthogonalized updates for the weight matrices, faster convergence than AdamW
+- **Packed pre-tokenized data** (TinyGPT2.1): No padding and no tokenization during training
 - **Emergency Checkpointing**: Saves model state on crash or Ctrl+C across all training scripts
-
-#### MoE Specific Optimizations
-
-- **liger-kernel Integration**: Uses optimized SwiGLU implementations for enhanced performance on Linux + CUDA
-- **Expert Routing**: Dynamic routing of tokens to specialized experts for improved capabilities
-- **Sparse Activation**: Only activates top-2 experts per token, maintaining efficiency while increasing model capacity
-- **Automatic Fallback**: Gracefully falls back to PyTorch-native implementations on non-CUDA or Windows systems
 
 ## Project Structure 📁
 
 ```
 tinygpt/
 ├── tinygpt/                  # Core package
-│   ├── __init__.py           # Exports all models, configs, tokenizer
-│   ├── model.py              # GPTLanguageModel, MoEGPTLanguageModel, WikipediaMoEGPTLanguageModel, TinyGPT2
-│   ├── layers.py             # DecoderBlock, MoE blocks, GQA, RoPE, RMSNorm, TinyGPT2Block
-│   ├── config.py             # GPTConfig, MoEGPTConfig, WikipediaMoEGPTConfig, TinyGPT2Config, TinyGPT2_1Config
+│   ├── __init__.py           # Exports models, configs, tokenizer
+│   ├── model.py              # GPTLanguageModel (TinyGPT), TinyGPT2 (TinyGPT2 and TinyGPT2.1)
+│   ├── layers.py             # DecoderBlock, GQA, RoPE, RMSNorm, TinyGPT2Block
+│   ├── config.py             # GPTConfig, TinyGPT2Config
 │   ├── tokenizer.py          # Tiktoken-based tokenizer
 │   ├── utils.py              # Generation utilities, mask helpers
 │   └── weights/              # Model weight files
 ├── prepare_data.py           # Download + tokenize FineWeb-Edu into uint16 shards
-├── train_liger.py            # TinyGPT2/2.1 pretraining on the prepared shards
+├── train_liger.py            # TinyGPT2.1 pretraining on the prepared shards
 ├── sft.py                    # Supervised fine-tuning (Alpaca / SlimOrca / RAG)
-├── dpo.py                    # DPO preference alignment (Anthropic HH-RLHF / RAG)
+├── dpo.py                    # DPO preference alignment (RAG / Anthropic HH-RLHF)
 ├── grpo.py                   # GRPO online RL for RAG with a rule-based reward
 ├── eval_benchmarks.py        # lm-eval benchmarks + RAG and prompt-injection test
 ├── inference.py              # CLI inference — chat, instruction, raw, and RAG (--doc) modes
@@ -707,7 +632,7 @@ docker-compose --profile dev up tinygpt-dev --build
 
 ## Sample Outputs 📝
 
-### TinyGPT (Standard Model)
+### TinyGPT
 
 ```text
 Prompt: One day, a dragon
@@ -746,6 +671,35 @@ The capital of France is Paris.
 
 >>> Write a motivational quote.
 "The only way to make a difference is to be bold and courageous."
+```
+
+### TinyGPT2.1
+
+```text
+Prompt: The human brain is capable of   (sample logged at step 9,500 of 11,405)
+
+Output:
+The human brain is capable of learning from this.
+In a study of 70 adults, neuroscientists at Rutgers University have discovered that the brain has the ability to make these connections.
+The research findings have been published in the latest issue of the journal Neuron.
+```
+
+### TinyGPT2.1-RAG
+
+```text
+Documents:
+[1] The Eiffel Tower is a wrought-iron lattice tower in Paris, France. It was designed by the engineering
+    company of Gustave Eiffel and built between 1887 and 1889 for the 1889 World's Fair. It is 330 metres tall.
+[2] The Statue of Liberty was a gift from the people of France to the United States. It was dedicated on
+    October 28, 1886, in New York Harbor.
+Question: How tall is the Eiffel Tower?
+Answer: 330 metres [1]
+
+Documents:
+[1] Bananas are rich in potassium and are one of the most widely eaten fruits in the world.
+[2] Mount Kilimanjaro is the highest mountain in Africa, at 5,895 metres.
+Question: What is the capital of Australia?
+Answer: The provided documents do not contain the answer to this question.
 ```
 
 ## License 📜

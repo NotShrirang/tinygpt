@@ -188,13 +188,13 @@ def train(args):
     os.makedirs(models_dir, exist_ok=True)
 
     print("Loading SFT checkpoint as policy...")
-    policy, tokenizer, config, info = load_sft_model(args.checkpoint, device, args.config)
+    policy, tokenizer, config, info = load_sft_model(args.checkpoint, device)
     for m in policy.modules():  # no dropout: sampled and trained log-probs must match
         if isinstance(m, nn.Dropout):
             m.p = 0.0
     policy.use_fused_loss = False
     print("Loading SFT checkpoint as frozen reference...")
-    ref, _, _, _ = load_sft_model(args.checkpoint, device, args.config)
+    ref, _, _, _ = load_sft_model(args.checkpoint, device)
     # fp32 + autocast. ref.to(bf16) would also cast the complex RoPE buffer and break positions.
     ref = ref.eval()
     for p in ref.parameters():
@@ -317,7 +317,6 @@ def train(args):
 def main():
     p = argparse.ArgumentParser(description="GRPO for RAG on TinyGPT")
     p.add_argument("--checkpoint", required=True, help="SFT checkpoint to start from")
-    p.add_argument("--config", default="default", choices=["default", "v2.1"])
     p.add_argument("--steps", type=int, default=500, help="Optimizer steps")
     p.add_argument("--prompts_per_step", type=int, default=4)
     p.add_argument("--group_size", type=int, default=8, help="Answers sampled per prompt (G)")

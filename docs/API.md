@@ -1,10 +1,10 @@
 # TinyGPT FastAPI Service
 
-A production-ready REST API for hosting TinyGPT and TinyGPT-MoE models with automatic model management, health monitoring, and comprehensive endpoints.
+A production-ready REST API for hosting TinyGPT models with automatic model management, health monitoring, and comprehensive endpoints.
 
 ## Features
 
-- 🚀 **Dual Model Support**: Host both TinyGPT and TinyGPT-MoE models
+- 🚀 **Model Support**: Hosts TinyGPT2-SFT (`tinygpt2`)
 - 🔄 **Dynamic Model Loading**: Load/unload models on demand
 - 📊 **Health Monitoring**: Real-time status and performance metrics
 - 🛡️ **Error Handling**: Comprehensive error responses and validation
@@ -52,8 +52,8 @@ Basic API information and navigation links.
 ```json
 {
   "status": "healthy",
-  "models_loaded": ["tinygpt", "tinygpt-moe"],
-  "total_models": 2,
+  "models_loaded": ["tinygpt2"],
+  "total_models": 1,
   "uptime": "2h 30m 45s"
 }
 ```
@@ -140,7 +140,7 @@ import requests
 # Generate text
 response = requests.post("http://localhost:8000/generate", json={
     "prompt": "The dragon flew over",
-    "model": "tinygpt-moe",
+    "model": "tinygpt2",
     "max_new_tokens": 80,
     "temperature": 0.8
 })
@@ -163,13 +163,13 @@ curl -X POST http://localhost:8000/generate \
   -H "Content-Type: application/json" \
   -d '{
     "prompt": "A brave knight",
-    "model": "tinygpt",
+    "model": "tinygpt2",
     "max_new_tokens": 50,
     "temperature": 0.7
   }'
 
 # Load a model
-curl -X POST http://localhost:8000/models/tinygpt-moe/load
+curl -X POST http://localhost:8000/models/tinygpt2/load
 ```
 
 ### JavaScript/Node.js
@@ -180,7 +180,7 @@ const response = await fetch("http://localhost:8000/generate", {
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({
     prompt: "In a magical forest",
-    model: "tinygpt-moe",
+    model: "tinygpt2",
     max_new_tokens: 100,
     temperature: 0.8,
   }),
@@ -232,8 +232,7 @@ Options:
 
 ### Benchmarks
 
-- **TinyGPT**: ~30-50 tokens/second (CPU)
-- **TinyGPT-MoE**: ~25-40 tokens/second (CPU)
+- **TinyGPT2**: ~30-50 tokens/second (CPU)
 - **Memory Usage**: ~500MB-1GB per model
 - **Cold Start**: ~10-30 seconds model loading
 

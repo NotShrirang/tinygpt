@@ -1,10 +1,9 @@
 """
-TinyGPT2 pretraining on pre-tokenized FineWeb-Edu.
+TinyGPT2.1 (95M) pretraining on pre-tokenized FineWeb-Edu.
 
 Run prepare_data.py first. Then:
-    python train_liger.py                       # TinyGPT2 (95M), all prepared tokens
+    python train_liger.py                       # TinyGPT2.1 (95M), all prepared tokens
     python train_liger.py --tokens 2e9          # stop after 2B tokens
-    python train_liger.py --model v2.1          # TinyGPT2.1 (183M)
     python train_liger.py --resume              # continue the latest checkpoint
 
 What makes it fast and good (vs. the old script):
@@ -40,7 +39,7 @@ import torch
 import torch.nn as nn
 import tqdm
 
-from tinygpt import TinyGPT2, TinyGPT2Config, TinyGPT2_1Config, Tokenizer
+from tinygpt import TinyGPT2, TinyGPT2Config, Tokenizer
 
 torch.set_float32_matmul_precision("high")
 torch.backends.cudnn.benchmark = True
@@ -60,11 +59,9 @@ EVAL_PROMPTS = [
     "The first computer was invented",
 ]
 
-# Per-model defaults. Tuned for an 8 GB RTX 3070 Ti Laptop GPU.
-MODEL_PRESETS = {
-    "v2": dict(config=TinyGPT2Config, micro_batch=16, out_dir="runs/tinygpt2_fineweb_edu"),
-    "v2.1": dict(config=TinyGPT2_1Config, micro_batch=8, out_dir="runs/tinygpt2_1_fineweb_edu"),
-}
+# Defaults tuned for an 8 GB RTX 3070 Ti Laptop GPU.
+DEFAULT_MICRO_BATCH = 16
+DEFAULT_OUT_DIR = "runs/tinygpt2_fineweb_edu"
 
 class LossDiverged(RuntimeError):
     pass
@@ -253,13 +250,12 @@ def latest_checkpoint(models_dir):
 # Main
 # ----------------------------------------------------------------------------
 def main():
-    parser = argparse.ArgumentParser(description="TinyGPT2 pretraining on FineWeb-Edu")
-    parser.add_argument("--model", default="v2", choices=list(MODEL_PRESETS))
+    parser = argparse.ArgumentParser(description="TinyGPT2.1 pretraining on FineWeb-Edu")
     parser.add_argument("--data_dir", default="data/fineweb_edu")
-    parser.add_argument("--out_dir", default=None, help="Default depends on --model")
+    parser.add_argument("--out_dir", default=DEFAULT_OUT_DIR)
     parser.add_argument("--tokens", type=float, default=None, help="Tokens to train on (default: one pass over the train shards)")
     parser.add_argument("--batch_tokens", type=int, default=262_144, help="Tokens per optimizer step")
-    parser.add_argument("--micro_batch", type=int, default=None, help="Sequences per forward pass (default depends on --model)")
+    parser.add_argument("--micro_batch", type=int, default=DEFAULT_MICRO_BATCH, help="Sequences per forward pass")
     parser.add_argument("--optimizer", default="muon", choices=["muon", "adamw"])
     # Short test (8M tokens, 95M model): Muon 2e-3 -> val 5.53, 4e-3 -> 5.42, AdamW 2e-3 -> 6.49.
     parser.add_argument("--muon_lr", type=float, default=3e-3, help="Muon LR (AdamW-matched scale)")
@@ -277,17 +273,13 @@ def main():
     parser.add_argument("--seed", type=int, default=1337)
     args = parser.parse_args()
 
-    preset = MODEL_PRESETS[args.model]
-    args.micro_batch = args.micro_batch or preset["micro_batch"]
-    args.out_dir = args.out_dir or preset["out_dir"]
-
     assert torch.cuda.is_available(), "This script needs a CUDA GPU."
     device = "cuda"
     torch.manual_seed(args.seed)
     random.seed(args.seed)
 
     # Dropout off for pretraining: we see each token once, so it only slows learning.
-    model_config = preset["config"](dropout=0.0)
+    model_config = TinyGPT2Config(dropout=0.0)
     T = model_config.block_size
     tokens_per_micro = args.micro_batch * T
     assert args.batch_tokens % tokens_per_micro == 0, \
@@ -340,7 +332,7 @@ def main():
     gpu = torch.cuda.get_device_name(0)
     vram = torch.cuda.get_device_properties(0).total_memory / 2**30
     print("=" * 64)
-    print(f"  TinyGPT2 pretraining | model {args.model} ({n_params / 1e6:.1f}M params)")
+    print(f"  TinyGPT2.1 pretraining ({n_params / 1e6:.1f}M params)")
     print("=" * 64)
     print(f"  GPU:            {gpu} ({vram:.1f} GB)")
     print(f"  Data:           {meta['dataset']} / {meta['name']}")

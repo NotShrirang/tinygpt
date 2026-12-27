@@ -3,7 +3,7 @@ import argparse
 import os
 import readline
 
-from tinygpt import TinyGPT2, TinyGPT2Config, TinyGPT2_1Config, Tokenizer
+from tinygpt import TinyGPT2, TinyGPT2Config, Tokenizer
 
 
 # ── Prompt formatting ────────────────────────────────────────────────
@@ -39,20 +39,14 @@ def format_chat_prompt(messages, system=""):
 
 # ── Model loading ────────────────────────────────────────────────────
 
-def get_model_config(config_name):
-    if config_name == "v2.1":
-        return TinyGPT2_1Config()
-    return TinyGPT2Config()
-
-
-def load_model(checkpoint_path, device, config_name="default"):
+def load_model(checkpoint_path, device):
     checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=False)
     if 'model_state_dict' not in checkpoint:  # plain state_dict, e.g. models/final_model.pth
         checkpoint = {'model_state_dict': checkpoint}
     checkpoint['model_state_dict'] = {k.replace("_orig_mod.", ""): v
                                       for k, v in checkpoint['model_state_dict'].items()}
 
-    config = get_model_config(config_name)
+    config = TinyGPT2Config()
     saved_config = checkpoint.get('config', {})
     for k, v in saved_config.items():
         if hasattr(config, k):
@@ -348,8 +342,7 @@ def cmd_load(state, arg):
         print(f"  File not found: {path}\n")
         return
     try:
-        config_name = "v2.1" if "v2.1" in path else "default"
-        model, tokenizer, config, info = load_model(path, state.device, config_name)
+        model, tokenizer, config, info = load_model(path, state.device)
         state.model = model
         state.tokenizer = tokenizer
         state.config = config
@@ -479,8 +472,6 @@ def interactive_loop(state):
 def main():
     parser = argparse.ArgumentParser(description="TinyGPT Inference")
     parser.add_argument("--checkpoint", type=str, required=True, help="Path to checkpoint .pth file")
-    parser.add_argument("--config", type=str, default="default", choices=["default", "v2.1"],
-                        help="Model config: 'default' (95M) or 'v2.1' (183M)")
     parser.add_argument("--prompt", type=str, default=None, help="Single prompt (non-interactive)")
     parser.add_argument("--mode", type=str, default=None, choices=["chat", "instruction", "raw"],
                         help="Mode: chat (default), instruction, or raw")
@@ -496,7 +487,7 @@ def main():
     args = parser.parse_args()
 
     device = args.device or ('cuda' if torch.cuda.is_available() else 'cpu')
-    model, tokenizer, config, info = load_model(args.checkpoint, device, args.config)
+    model, tokenizer, config, info = load_model(args.checkpoint, device)
 
     if args.doc:
         if not args.prompt:

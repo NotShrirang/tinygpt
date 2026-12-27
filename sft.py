@@ -13,7 +13,7 @@ import random
 import re
 import tqdm
 from datasets import load_dataset
-from tinygpt import TinyGPT2, TinyGPT2Config, TinyGPT2_1Config, Tokenizer
+from tinygpt import TinyGPT2, TinyGPT2Config, Tokenizer
 
 
 # SFT Prompt Template
@@ -46,13 +46,6 @@ EVAL_PROMPTS = [
     "Explain the water cycle.",
     "What is the largest planet in our solar system?",
 ]
-
-
-def get_model_config(config_name):
-    """Get model config by name."""
-    if config_name == "v2.1":
-        return TinyGPT2_1Config()
-    return TinyGPT2Config()
 
 
 class AlpacaSFTDataset(Dataset):
@@ -498,10 +491,10 @@ class PromptResponseDataset(Dataset):
         }
 
 
-def load_pretrained(checkpoint_path, device, config_name="default"):
+def load_pretrained(checkpoint_path, device):
     checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=False)
 
-    config = get_model_config(config_name)
+    config = TinyGPT2Config()
 
     # Override config from checkpoint if available
     saved_config = checkpoint.get('config', {})
@@ -536,7 +529,7 @@ def print_banner(args, config, info, dataset_name, train_size, val_size, total_s
 
     print(f"\n{'='*60}")
     print(f"  TinyGPT — Supervised Fine-Tuning (SFT)")
-    print(f"  Model: TinyGPT2 {'v2.1 (~315M)' if args.config == 'v2.1' else 'default (~95M)'}")
+    print(f"  Model: TinyGPT2 (~95M)")
     print(f"{'='*60}")
     print(f"  Device:         {device_name} ({vram} VRAM)")
     print(f"\n  Pretrained Checkpoint:")
@@ -609,7 +602,7 @@ def train(args):
     device = args.device or ('cuda' if torch.cuda.is_available() else 'cpu')
 
     # Load pretrained model
-    model, tokenizer, config, info = load_pretrained(args.checkpoint, device, args.config)
+    model, tokenizer, config, info = load_pretrained(args.checkpoint, device)
 
     # Load dataset
     dataset_name = args.dataset
@@ -882,8 +875,6 @@ if __name__ == "__main__":
     parser.add_argument("--gradient_accumulation_steps", type=int, default=8, help="Gradient accumulation steps (default: 8)")
     parser.add_argument("--eval_interval", type=int, default=100, help="Evaluate every N optimizer steps (default: 100)")
     parser.add_argument("--device", type=str, default=None, help="Device: cuda or cpu (default: auto)")
-    parser.add_argument("--config", type=str, default="default", choices=["default", "v2.1"],
-                        help="Model config: 'default' (95M) or 'v2.1' (315M)")
     parser.add_argument("--dataset", type=str, default="slimorca", choices=["slimorca", "alpaca", "rag"],
                         help="SFT dataset: 'slimorca' (500K), 'alpaca' (52K), or 'rag' (answer from documents)")
     parser.add_argument("--rag_marco", type=int, default=150_000, help="RAG: MS MARCO queries to read")

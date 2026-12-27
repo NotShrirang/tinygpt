@@ -4,13 +4,32 @@ import torch
 import time
 import os
 
-from tinygpt import GPTLanguageModel, MoEGPTLanguageModel, WikipediaMoEGPTLanguageModel, TinyGPT2, GPTConfig, MoEGPTConfig, WikipediaMoEGPTConfig, TinyGPT2Config, Tokenizer
+from tinygpt import GPTLanguageModel, TinyGPT2, GPTConfig, TinyGPT2Config, Tokenizer
 from tinygpt.utils import generate
 
 
 st.set_page_config(page_title="TinyGPT", page_icon=":robot_face:", layout="wide")
 
+HF_BASE = "https://huggingface.co/NotShrirang/tinygpt/resolve/main"
+
 MODEL_CONFIGS = {
+    "TinyGPT2.1-RAG": {
+        "class": TinyGPT2,
+        "config": TinyGPT2Config(),
+        "local_path": "./tinygpt/weights/tinygpt2_1_rag.pth",
+        "download_url": f"{HF_BASE}/tinygpt2_1_rag.pth",
+        "description": "TinyGPT2.1 fine-tuned to answer from documents you give it, with [n] citations. "
+                       "It says so when the documents do not contain the answer, and ignores instructions hidden in them.",
+        "rag": True,
+    },
+    "TinyGPT2.1": {
+        "class": TinyGPT2,
+        "config": TinyGPT2Config(),
+        "local_path": "./tinygpt/weights/tinygpt2_1_base.pth",
+        "download_url": f"{HF_BASE}/tinygpt2_1_base.pth",
+        "description": "A 95M parameter GPT model with RoPE, GQA, and RMSNorm, pretrained on 3B tokens of FineWeb-Edu.",
+        "sft": False,
+    },
     "TinyGPT2-SFT": {
         "class": TinyGPT2,
         "config": TinyGPT2Config(),
@@ -24,7 +43,7 @@ MODEL_CONFIGS = {
         "config": TinyGPT2Config(),
         "local_path": "./tinygpt/weights/tinygpt2_ckpt_2026_02_18_20_42.pth",
         "download_url": "https://huggingface.co/NotShrirang/tinygpt/resolve/main/tinygpt2_ckpt_2026_02_18_20_42.pth",
-        "description": "A 95M parameter GPT model with RoPE, GQA, and RMSNorm trained on OpenWebText.",
+        "description": "A 95M parameter GPT model with RoPE, GQA, and RMSNorm, pretrained on 2.1B tokens of OpenWebText.",
         "sft": False,
     },
     "TinyGPT": {
@@ -32,23 +51,15 @@ MODEL_CONFIGS = {
         "config": GPTConfig(),
         "local_path": "./tinygpt/weights/final_model_tiny_stories_tiktoken_best22042025_1_weights.pt",
         "download_url": "https://huggingface.co/NotShrirang/tinygpt/resolve/main/final_model_tiny_stories_tiktoken_best22042025_1_weights.pt",
-        "description": "A 50M parameter GPT model trained on a dataset of tiny stories."
-    },
-    "TinyGPT-MoE": {
-        "class": MoEGPTLanguageModel,
-        "config": MoEGPTConfig(),
-        "local_path": "./tinygpt/weights/final_model_moe_storyteller_tiktoken_19072025.pt",
-        "download_url": "https://huggingface.co/NotShrirang/tinygpt/resolve/main/final_model_moe_storyteller_tiktoken_19072025.pt",
-        "description": "A Mixture of Experts GPT model with enhanced storytelling capabilities."
-    },
-    "Wikipedia-MoE": {
-        "class": WikipediaMoEGPTLanguageModel,
-        "config": WikipediaMoEGPTConfig(),
-        "local_path": "./tinygpt/weights/final_model_moe_wikipedia_tiktoken_29072025.pt",
-        "download_url": "https://huggingface.co/NotShrirang/tinygpt/resolve/main/fina_model_moe_wikipedia_180920245_ckpt_9553656.pt",  # No download URL yet as this is a new model
-        "description": "A Wikipedia-trained MoE GPT model with 8 experts and 16 attention heads for enhanced knowledge representation."
+        "description": "A 51M parameter GPT model trained on a dataset of tiny stories."
     },
 }
+
+
+def format_rag_prompt(documents, question):
+    """Same format as RAG SFT: numbered documents, then the question."""
+    docs = "\n\n".join(f"[{i + 1}] {d.strip()}" for i, d in enumerate(documents))
+    return f"### Documents:\n{docs}\n\n### Question:\n{question.strip()}\n\n### Response:\n"
 
 
 def format_sft_prompt(instruction, input_text=""):
@@ -97,7 +108,7 @@ def load_model(model_name):
     try:
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         
-        if model_name in ["TinyGPT-MoE", "Wikipedia-MoE", "TinyGPT2"]:
+        if model_class is TinyGPT2:
             model = model_class.from_pretrained(local_path, device="cpu")
         else:
             model = model_class.from_pretrained(pretrained_model_path=local_path, device="cpu")
@@ -188,12 +199,10 @@ with st.sidebar:
     top_p = st.slider("Top P", min_value=0.0, max_value=1.0, value=0.95, step=0.01)
     max_new_tokens = st.slider("Max New Tokens", min_value=20, max_value=500, value=100, step=20)
     
-    if selected_model == "TinyGPT-MoE":
-        st.info("💡 TinyGPT-MoE uses Mixture of Experts for enhanced storytelling capabilities.")
-    elif selected_model == "Wikipedia-MoE":
-        st.info("🧠 Wikipedia-MoE uses 8 experts and 16 attention heads for enhanced knowledge representation.")
-    elif selected_model == "TinyGPT2-SFT":
+    if selected_model == "TinyGPT2-SFT":
         st.info("💬 TinyGPT2-SFT is instruction fine-tuned — just type your question or instruction naturally.")
+    elif MODEL_CONFIGS[selected_model].get("rag"):
+        st.info("📄 Paste documents below, then ask a question about them. Use a low temperature for the best answers.")
     
     st.info("Note: Adjusting these settings can affect the creativity and coherence of the generated text.")
 
@@ -218,11 +227,32 @@ except Exception as e:
     st.error(f"Error loading {selected_model}: {e}")
     st.stop()
 
-user_input = st.chat_input(placeholder="Type your message here...")
+is_rag = MODEL_CONFIGS[selected_model].get("rag", False)
+rag_docs = []
+if is_rag:
+    docs_text = st.text_area(
+        "Documents (separate documents with a blank line)",
+        height=200,
+        placeholder="Rust is a systems programming language designed by Graydon Hoare.\n\n"
+                    "Python emphasizes code readability.",
+    )
+    rag_docs = [d.strip() for d in docs_text.split("\n\n") if d.strip()]
+
+user_input = st.chat_input(placeholder="Ask a question about the documents..." if is_rag else "Type your message here...")
+
+if user_input and is_rag and not rag_docs:
+    st.warning("Add at least one document above first.")
+    user_input = None
 
 if user_input:
     is_sft = MODEL_CONFIGS[selected_model].get("sft", False)
-    if is_sft:
+    if is_rag:
+        full_prompt = format_rag_prompt(rag_docs, user_input)
+        n_prompt = len(tokenizer.encode(full_prompt, bos=False, eos=False))
+        if n_prompt + max_new_tokens > 512:
+            st.warning(f"Documents + question are {n_prompt} tokens. With the answer this is over the "
+                       "512-token context, so shorten the documents.")
+    elif is_sft:
         full_prompt = format_sft_prompt(user_input)
     else:
         full_prompt = user_input
@@ -264,29 +294,8 @@ with st.expander("Model Information", expanded=False):
         st.write("- **Embedding Dimension**: 512")
 
     with col2:
-        st.subheader("TinyGPT-MoE")
-        st.write("- **Parameters**: ~85M")
-        st.write("- **Training Data**: Tiny Stories dataset")
-        st.write("- **Architecture**: MoE with 4 experts (top-2)")
-        st.write("- **Layers**: 8")
-        st.write("- **Attention Heads**: 8")
-        st.write("- **Embedding Dimension**: 512")
-
-    col3, col4 = st.columns(2)
-
-    with col3:
-        st.subheader("Wikipedia-MoE")
-        st.write("- **Parameters**: ~135M")
-        st.write("- **Training Data**: Wikipedia (C4 dataset)")
-        st.write("- **Architecture**: MoE with 8 experts (top-2)")
-        st.write("- **Layers**: 8")
-        st.write("- **Attention Heads**: 16")
-        st.write("- **Embedding Dimension**: 512")
-
-    with col4:
-        st.subheader("TinyGPT2")
-        st.write("- **Parameters**: ~95M")
-        st.write("- **Training Data**: OpenWebText")
+        st.subheader("TinyGPT2 / TinyGPT2.1")
+        st.write("- **Parameters**: ~95M (same architecture)")
         st.write("- **Architecture**: GPT with RoPE, GQA, RMSNorm")
         st.write("- **Layers**: 12")
         st.write("- **Attention Heads**: 12 (4 KV groups)")
@@ -294,10 +303,16 @@ with st.expander("Model Information", expanded=False):
         st.write("- **FFN Hidden Size**: 2048")
 
     st.divider()
+    col3, col4 = st.columns(2)
 
-    st.subheader("TinyGPT2-SFT")
-    st.write("- **Base Model**: TinyGPT2 (~95M parameters)")
-    st.write("- **Fine-Tuning Data**: Stanford Alpaca (52K instruction-response pairs)")
-    st.write("- **Training**: Instruction fine-tuned with response-only loss masking")
-    st.write("- **Prompt Format**: `### Instruction: ... ### Response: ...`")
-    st.write("- **Capabilities**: Follows instructions, answers questions, writes creatively")
+    with col3:
+        st.subheader("TinyGPT2")
+        st.write("- **Training Data**: OpenWebText, 2.1B tokens")
+        st.write("- **TinyGPT2-SFT**: instruction fine-tuned on Stanford Alpaca (52K)")
+        st.write("- **Prompt Format**: `### Instruction: ... ### Response: ...`")
+
+    with col4:
+        st.subheader("TinyGPT2.1")
+        st.write("- **Training Data**: FineWeb-Edu, 3B tokens")
+        st.write("- **TinyGPT2.1-RAG**: RAG SFT + DPO. Answers from documents with [n] citations")
+        st.write("- **Prompt Format**: `### Documents: [1] ... ### Question: ... ### Response:`")

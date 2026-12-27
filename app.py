@@ -1,6 +1,6 @@
 """
-FastAPI service for hosting TinyGPT and TinyGPT-MoE models.
-Provides REST API endpoints for text generation with both model variants.
+FastAPI service for hosting TinyGPT models.
+Provides REST API endpoints for text generation.
 """
 
 import os
@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from tinygpt import GPTLanguageModel, MoEGPTLanguageModel, TinyGPT2, GPTConfig, MoEGPTConfig, TinyGPT2Config, Tokenizer
+from tinygpt import GPTLanguageModel, TinyGPT2, GPTConfig, TinyGPT2Config, Tokenizer
 from tinygpt.utils import generate
 
 
