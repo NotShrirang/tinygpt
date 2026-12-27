@@ -47,6 +47,10 @@ def get_model_config(config_name):
 
 def load_model(checkpoint_path, device, config_name="default"):
     checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=False)
+    if 'model_state_dict' not in checkpoint:  # plain state_dict, e.g. models/final_model.pth
+        checkpoint = {'model_state_dict': checkpoint}
+    checkpoint['model_state_dict'] = {k.replace("_orig_mod.", ""): v
+                                      for k, v in checkpoint['model_state_dict'].items()}
 
     config = get_model_config(config_name)
     saved_config = checkpoint.get('config', {})
@@ -80,7 +84,7 @@ def load_model(checkpoint_path, device, config_name="default"):
 # ── Generation ───────────────────────────────────────────────────────
 
 def generate_text(model, tokenizer, device, prompt, max_tokens, temperature, top_k,
-                  raw=False, system="", stream=True):
+                  raw=False, system="", stream=True, print_prompt=True):
     if raw:
         full_prompt = prompt
     else:
@@ -89,7 +93,7 @@ def generate_text(model, tokenizer, device, prompt, max_tokens, temperature, top
     prompt_tokens = tokenizer.encode(full_prompt)
     prompt_tensor = torch.tensor([prompt_tokens], dtype=torch.long).to(device)
 
-    if raw:
+    if raw and print_prompt:
         print(prompt, end="", flush=True)
 
     with torch.inference_mode():
@@ -486,12 +490,26 @@ def main():
     parser.add_argument("--top_k", type=int, default=40, help="Top-k sampling (default: 40)")
     parser.add_argument("--system", type=str, default=None, help="System prompt")
     parser.add_argument("--device", type=str, default=None, help="Device: cuda or cpu (default: auto)")
+    parser.add_argument("--doc", action="append", default=[],
+                        help="RAG: a document as text, or a path to a .txt file. Repeat for more docs. "
+                             "--prompt is then the question.")
     args = parser.parse_args()
 
     device = args.device or ('cuda' if torch.cuda.is_available() else 'cpu')
     model, tokenizer, config, info = load_model(args.checkpoint, device, args.config)
 
-    if args.prompt:
+    if args.doc:
+        if not args.prompt:
+            parser.error("--doc needs --prompt with the question")
+        docs = [open(d).read() if os.path.isfile(d) else d for d in args.doc]
+        body = "\n\n".join(f"[{i + 1}] {d.strip()}" for i, d in enumerate(docs))
+        rag_prompt = f"### Documents:\n{body}\n\n### Question:\n{args.prompt.strip()}\n\n### Response:\n"
+        if len(tokenizer.encode(rag_prompt)) + args.max_tokens > config.block_size:
+            print(f"Warning: prompt + max_tokens is over the {config.block_size}-token context. Shorten the docs.")
+        print(f"Q: {args.prompt.strip()}\nA: ", end="", flush=True)
+        generate_text(model, tokenizer, device, rag_prompt, args.max_tokens,
+                      args.temperature, args.top_k, raw=True, stream=True, print_prompt=False)
+    elif args.prompt:
         generate_text(model, tokenizer, device, args.prompt, args.max_tokens,
                       args.temperature, args.top_k, raw=args.raw, system=args.system or "")
     else:

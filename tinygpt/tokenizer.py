@@ -1,5 +1,11 @@
-import tiktoken
+import os
 from typing import List
+
+# tiktoken caches its vocab files in /tmp by default, which a reboot clears.
+# Keep them in ~/.cache so training and inference work offline after the first download.
+os.environ.setdefault("TIKTOKEN_CACHE_DIR", os.path.expanduser("~/.cache/tiktoken"))
+
+import tiktoken
 
 
 class Tokenizer:

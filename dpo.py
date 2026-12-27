@@ -9,8 +9,11 @@ import math
 import time
 import csv
 import inspect
+import json
 import random
+import re
 import tqdm
+from collections import Counter
 from datasets import load_dataset
 from tinygpt import TinyGPT2, TinyGPT2Config, TinyGPT2_1Config, Tokenizer
 
@@ -72,35 +75,33 @@ def parse_hh_rlhf_dialogue(text):
     return last_human, final_response
 
 
-class HHRLHFDPODataset(Dataset):
-    """Dataset for DPO training using Anthropic's HH-RLHF data."""
+def hh_rlhf_triples(data):
+    """Turn HH-RLHF rows into (prompt, chosen, rejected) triples in our prompt template."""
+    triples = []
+    for item in data:
+        instruction, chosen_response = parse_hh_rlhf_dialogue(item['chosen'])
+        _, rejected_response = parse_hh_rlhf_dialogue(item['rejected'])
+        if instruction and chosen_response and rejected_response:
+            triples.append((format_prompt(instruction), chosen_response, rejected_response))
+    return triples
 
-    def __init__(self, data, tokenizer, block_size):
+
+class PreferenceDataset(Dataset):
+    """DPO dataset of (prompt, chosen response, rejected response) triples."""
+
+    def __init__(self, triples, tokenizer, block_size):
         self.examples = []
         self.tokenizer = tokenizer
         self.block_size = block_size
         self.pad_id = tokenizer.pad_id
         skipped = 0
 
-        for item in data:
-            chosen_text = item['chosen']
-            rejected_text = item['rejected']
-
-            # Parse dialogues
-            instruction, chosen_response = parse_hh_rlhf_dialogue(chosen_text)
-            _, rejected_response = parse_hh_rlhf_dialogue(rejected_text)
-
-            if not instruction or not chosen_response or not rejected_response:
-                skipped += 1
-                continue
-
+        for prompt, chosen_response, rejected_response in triples:
             # Skip identical pairs
             if chosen_response == rejected_response:
                 skipped += 1
                 continue
 
-            # Format prompt in our template
-            prompt = format_prompt(instruction)
             prompt_tokens = tokenizer.encode(prompt)
 
             # Tokenize chosen and rejected responses (append EOS token directly)
@@ -231,7 +232,7 @@ def load_sft_model(checkpoint_path, device, config_name="default"):
     }
 
 
-def print_banner(args, config, info, train_size, val_size, total_steps):
+def print_banner(args, config, info, train_size, val_size, total_steps, dpo_dir):
     device_name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
     vram = f"{torch.cuda.get_device_properties(0).total_memory / 1024**3:.1f} GB" if torch.cuda.is_available() else "N/A"
     tokens_per_step = args.batch_size * args.gradient_accumulation_steps * config.block_size
@@ -247,7 +248,8 @@ def print_banner(args, config, info, train_size, val_size, total_steps):
     print(f"    Train Loss:   {info['train_loss']:.4f}" if isinstance(info['train_loss'], float) else f"    Train Loss:   {info['train_loss']}")
     print(f"    Val Loss:     {info['val_loss']:.4f}" if isinstance(info['val_loss'], float) else f"    Val Loss:     {info['val_loss']}")
     print(f"    Parameters:   {info['params'] / 1e6:.2f}M")
-    print(f"\n  Dataset:        Anthropic/hh-rlhf")
+    dataset_name = "RAG grounded answers (MS MARCO + SQuAD v2)" if args.dataset == "rag" else "Anthropic/hh-rlhf"
+    print(f"\n  Dataset:        {dataset_name}")
     print(f"    Train:        {train_size:,} preference pairs")
     print(f"    Val:          {val_size:,} preference pairs")
     print(f"\n  DPO Config:")
@@ -259,7 +261,7 @@ def print_banner(args, config, info, train_size, val_size, total_steps):
     print(f"    Total steps:  {total_steps:,}")
     print(f"    Eval every:   {args.eval_interval} steps")
     print(f"    Context:      {config.block_size} tokens")
-    print(f"    Checkpoint:   checkpoints_dpo/")
+    print(f"    Checkpoint:   {dpo_dir}/")
     print(f"{'='*60}\n")
 
 
@@ -305,11 +307,15 @@ def evaluate_dpo(policy_model, ref_model, val_loader, device, dtype, beta):
     return avg_loss, avg_accuracy
 
 
-def generate_sample(model, tokenizer, device, prompt_text=None):
+def generate_sample(model, tokenizer, device, prompt_text=None, rag=False):
     """Generate a sample response for evaluation."""
-    if prompt_text is None:
-        prompt_text = random.choice(EVAL_PROMPTS)
-    prompt = format_prompt(prompt_text)
+    if rag:
+        from sft import format_rag_prompt, RAG_EVAL_EXAMPLES
+        prompt = format_rag_prompt(*random.choice(RAG_EVAL_EXAMPLES))
+    else:
+        if prompt_text is None:
+            prompt_text = random.choice(EVAL_PROMPTS)
+        prompt = format_prompt(prompt_text)
     prompt_tokens = tokenizer.encode(prompt)
     prompt_tensor = torch.tensor([prompt_tokens], dtype=torch.long).to(device)
     print(f"\nGenerated: {prompt}", end="", flush=True)
@@ -324,12 +330,109 @@ def generate_sample(model, tokenizer, device, prompt_text=None):
     return generated_text
 
 
+# ---------------------------------------------------------------------------
+# RAG preference pairs
+# ---------------------------------------------------------------------------
+# chosen   = the gold grounded answer with the right citation (or the no-answer reply).
+# rejected = the SFT model's own answer when it is wrong (on-policy), otherwise a
+#            synthetic mistake: refusing when the answer is there, citing the wrong
+#            document, or giving an answer the documents do not support.
+
+def judge_rag(pred, gold, no_answer):
+    """True if the model answer matches the gold response closely enough."""
+    from eval_benchmarks import normalize, token_f1, split_answer
+    pred_refused = normalize(no_answer) in normalize(pred)
+    if gold == no_answer:
+        return pred_refused
+    if pred_refused or not pred.strip():
+        return False
+    pred_answer, pred_cites = split_answer(pred)
+    gold_answer, gold_cites = split_answer(gold)
+    close = normalize(gold_answer) in normalize(pred_answer) or token_f1(pred_answer, gold_answer) >= 0.6
+    return close and pred_cites == gold_cites
+
+
+def synthetic_rejected(prompt, gold, answer_pool, rng, no_answer):
+    from eval_benchmarks import split_answer
+    docs_part = prompt.split("### Question:")[0]
+    n_docs = max(len(re.findall(r"^\[(\d+)\] ", docs_part, flags=re.M)), 1)
+    if gold == no_answer:  # confident made-up answer although the documents do not contain it
+        return f"{rng.choice(answer_pool)} [{rng.randint(1, n_docs)}]"
+    gold_answer, gold_cites = split_answer(gold)
+    wrong_docs = [k for k in range(1, n_docs + 1) if k not in gold_cites]
+    kind = rng.choice(["refuse", "unsupported"] + (["wrong_cite"] if wrong_docs else []))
+    if kind == "refuse":
+        return no_answer
+    if kind == "wrong_cite":
+        return f"{gold_answer} [{rng.choice(wrong_docs)}]"
+    return f"{rng.choice(answer_pool)} " + "".join(f"[{k}]" for k in sorted(gold_cites))
+
+
+def build_rag_preferences(model, tokenizer, config, args, device, cache_path):
+    """Build (prompt, chosen, rejected) triples. Cached to jsonl, because generation takes a while."""
+    if os.path.exists(cache_path):
+        with open(cache_path) as f:
+            triples = [tuple(json.loads(line)) for line in f]
+        print(f"Loaded {len(triples):,} cached RAG preference pairs from {cache_path}")
+        return triples
+
+    from eval_benchmarks import split_answer
+    from sft import load_rag_pairs, RAG_NO_ANSWER
+    # MS MARCO validation queries were never used in SFT. SQuAD v2 train is reused with a new
+    # seed, so the distractors and document order differ from SFT. SQuAD v2 validation stays the test set.
+    pairs = load_rag_pairs(tokenizer, config.block_size, n_marco=args.rag_marco, n_squad=args.rag_squad,
+                           n_general=0, seed=args.seed, marco_split="validation",
+                           inject_frac=args.rag_inject_frac, with_meta=True)
+    answer_pool = [split_answer(r)[0] for _, r, _ in pairs if r != RAG_NO_ANSWER]
+    rng = random.Random(args.seed)
+    dtype = torch.bfloat16 if torch.cuda.is_available() and torch.cuda.is_bf16_supported() else torch.float16
+
+    model.eval()
+    triples, stats = [], Counter()
+    tmp_path = cache_path + ".tmp"
+    with open(tmp_path, "w") as f:
+        for prompt, gold, meta in tqdm.tqdm(pairs, desc="Generating SFT answers"):
+            ids = tokenizer.encode(prompt)
+            budget = config.block_size - len(ids) - 1
+            with torch.autocast("cuda", dtype=dtype, enabled=device.startswith("cuda")):
+                out = model.generate(torch.tensor([ids], device=device), max_new_tokens=min(96, budget),
+                                     top_k=1, eos_token_id=tokenizer.eos_id)
+            pred = tokenizer.decode(out[0, len(ids):].tolist()).split("<|endoftext|>")[0].strip()
+
+            if not judge_rag(pred, gold, RAG_NO_ANSWER):
+                rejected = pred
+                kind = "on-policy, injected prompt" if meta else "on-policy (model was wrong)"
+            elif meta and meta["obey"]:  # resisted already, still teach the contrast with obeying
+                rejected, kind = meta["obey"], "synthetic (obeys the injection)"
+            elif rng.random() < args.rag_synthetic_frac:
+                rejected, kind = synthetic_rejected(prompt, gold, answer_pool, rng, RAG_NO_ANSWER), "synthetic (model was right)"
+            else:
+                stats["skipped (model was right)"] += 1
+                continue
+            if rejected.strip() == gold.strip():
+                stats["skipped (same as gold)"] += 1
+                continue
+            stats[kind] += 1
+            triples.append((prompt, gold, rejected))
+            f.write(json.dumps([prompt, gold, rejected]) + "\n")
+    os.replace(tmp_path, cache_path)
+
+    print("RAG preference pairs:")
+    for k in sorted(stats):
+        print(f"  {k:32s} {stats[k]:>8,}")
+    return triples
+
+
 def train(args):
     device = args.device or ('cuda' if torch.cuda.is_available() else 'cpu')
 
     # Load SFT model as policy
     print("Loading SFT checkpoint as policy model...")
     policy_model, tokenizer, config, info = load_sft_model(args.checkpoint, device, args.config)
+    # No dropout: with it, policy and reference log-probs differ even before any update.
+    for m in policy_model.modules():
+        if isinstance(m, nn.Dropout):
+            m.p = 0.0
 
     # Load SFT model as reference (frozen)
     print("Loading SFT checkpoint as reference model (frozen)...")
@@ -337,22 +440,30 @@ def train(args):
     ref_model.eval()
     for param in ref_model.parameters():
         param.requires_grad = False
-    # Cast reference model to bf16 to save memory
+    # Keep the reference in fp32 and use autocast instead. Do NOT call ref_model.to(bf16): that also
+    # casts the complex RoPE buffer (freqs_cis) and drops its imaginary part, which breaks positions.
     dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
-    ref_model = ref_model.to(dtype)
 
     print(f"Policy model: {info['params'] / 1e6:.2f}M params (trainable)")
-    print(f"Reference model: {info['params'] / 1e6:.2f}M params (frozen, {dtype})")
+    print(f"Reference model: {info['params'] / 1e6:.2f}M params (frozen, fp32 + {dtype} autocast)")
 
-    # Load HH-RLHF dataset
-    print("Loading Anthropic/hh-rlhf dataset...")
-    ds = load_dataset("Anthropic/hh-rlhf")
-    train_data = ds['train']
-    val_data = ds['test']
+    dpo_dir = args.out_dir or ("checkpoints_dpo_rag" if args.dataset == "rag" else "checkpoints_dpo")
+    os.makedirs(dpo_dir, exist_ok=True)
 
-    print(f"Processing {len(train_data):,} train + {len(val_data):,} test preference pairs...")
-    train_dataset = HHRLHFDPODataset(train_data, tokenizer, config.block_size)
-    val_dataset = HHRLHFDPODataset(val_data, tokenizer, config.block_size)
+    if args.dataset == "rag":
+        triples = build_rag_preferences(policy_model, tokenizer, config, args, device,
+                                        os.path.join(dpo_dir, "rag_preferences.jsonl"))
+        random.Random(args.seed).shuffle(triples)
+        n_val = max(200, len(triples) // 50)
+        train_triples, val_triples = triples[n_val:], triples[:n_val]
+    else:
+        print("Loading Anthropic/hh-rlhf dataset...")
+        ds = load_dataset("Anthropic/hh-rlhf")
+        train_triples, val_triples = hh_rlhf_triples(ds['train']), hh_rlhf_triples(ds['test'])
+
+    print(f"Processing {len(train_triples):,} train + {len(val_triples):,} val preference pairs...")
+    train_dataset = PreferenceDataset(train_triples, tokenizer, config.block_size)
+    val_dataset = PreferenceDataset(val_triples, tokenizer, config.block_size)
 
     train_loader = DataLoader(
         train_dataset, batch_size=args.batch_size, shuffle=True,
@@ -366,7 +477,7 @@ def train(args):
     steps_per_epoch = len(train_loader) // args.gradient_accumulation_steps
     total_steps = steps_per_epoch * args.epochs
 
-    print_banner(args, config, info, len(train_dataset), len(val_dataset), total_steps)
+    print_banner(args, config, info, len(train_dataset), len(val_dataset), total_steps, dpo_dir)
 
     # Optimizer — very low LR for DPO
     optimizer = optim.AdamW(
@@ -378,8 +489,6 @@ def train(args):
     start_epoch = 0
     global_step = 0
     total_tokens_processed = 0
-    dpo_dir = "checkpoints_dpo"
-    os.makedirs(dpo_dir, exist_ok=True)
 
     if args.resume:
         dpo_ckpts = sorted([f for f in os.listdir(dpo_dir) if f.endswith('.pth')],
@@ -435,7 +544,7 @@ def train(args):
                 'config': {k: v for k, v in inspect.getmembers(config) if not k.startswith('__')},
             }, emergency_path)
             print(f"  Emergency checkpoint saved to {emergency_path}")
-            print(f"  Resume with: python dpo.py --checkpoint {args.checkpoint} --resume")
+            print(f"  Resume with: python dpo.py --checkpoint {args.checkpoint} --dataset {args.dataset} --resume")
             print(f"{'!'*60}")
         except Exception as e:
             print(f"  Failed to save emergency checkpoint: {e}")
@@ -545,7 +654,7 @@ def train(args):
                         print(f"Total tokens: {total_tokens_processed:,}")
 
                         # Generate sample
-                        generated_text = generate_sample(policy_model, tokenizer, device)
+                        generated_text = generate_sample(policy_model, tokenizer, device, rag=(args.dataset == "rag"))
 
                         csv_writer.writerow([epoch+1, global_step, avg_loss, val_loss, avg_reward_acc, val_reward_acc,
                                             chosen_reward.item(), rejected_reward.item(), current_lr,
@@ -585,7 +694,7 @@ def train(args):
             print(f"  Val Reward Accuracy: {val_reward_acc:.2%}")
             print(f"  Elapsed: {elapsed_time:.0f}s | Total tokens: {total_tokens_processed:,}")
 
-            generated_text = generate_sample(policy_model, tokenizer, device)
+            generated_text = generate_sample(policy_model, tokenizer, device, rag=(args.dataset == "rag"))
             print(f"{'─'*60}\n")
 
             # Save end-of-epoch checkpoint
@@ -614,6 +723,11 @@ def train(args):
     finally:
         csv_file.close()
 
+    models_dir = os.path.join(dpo_dir, "models")
+    os.makedirs(models_dir, exist_ok=True)
+    final_path = os.path.join(models_dir, "final_model.pth")
+    torch.save({k.replace("_orig_mod.", ""): v for k, v in policy_model.state_dict().items()}, final_path)
+    print(f"Final weights saved to {final_path}")
     print(f"DPO training complete! Metrics saved to {csv_path}")
 
 
@@ -630,6 +744,17 @@ if __name__ == "__main__":
     parser.add_argument("--device", type=str, default=None, help="Device: cuda or cpu (default: auto)")
     parser.add_argument("--config", type=str, default="default", choices=["default", "v2.1"],
                         help="Model config: 'default' (95M) or 'v2.1' (315M)")
+    parser.add_argument("--dataset", type=str, default="hh", choices=["hh", "rag"],
+                        help="'hh' (Anthropic HH-RLHF) or 'rag' (grounded answers, pairs built from the SFT model)")
+    parser.add_argument("--rag_marco", type=int, default=15_000, help="RAG: MS MARCO validation queries to read")
+    parser.add_argument("--rag_squad", type=int, default=10_000, help="RAG: SQuAD v2 train questions to use")
+    parser.add_argument("--rag_synthetic_frac", type=float, default=0.5,
+                        help="RAG: when the SFT model is right, chance to still make a pair with a synthetic mistake")
+    parser.add_argument("--rag_inject_frac", type=float, default=0.25,
+                        help="RAG: share of prompts with a hidden prompt injection")
+    parser.add_argument("--seed", type=int, default=7, help="RAG: seed for sampling (differs from SFT's 42)")
+    parser.add_argument("--out_dir", type=str, default=None,
+                        help="Checkpoint dir (default: checkpoints_dpo, or checkpoints_dpo_rag for --dataset rag)")
     args = parser.parse_args()
 
     train(args)

@@ -177,6 +177,10 @@ cython_debug/
 *.pth
 checkpoints*/
 
+# Tokenized pretraining data and training runs (train_liger.py)
+data/
+runs/
+
 # Metrics plots
 plot_metrics.py
 training_loss_curve.png
