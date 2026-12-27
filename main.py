@@ -3,6 +3,7 @@ import streamlit as st
 import torch
 import time
 import os
+import zipfile
 
 from tinygpt import GPTLanguageModel, TinyGPT2, GPTConfig, TinyGPT2Config, Tokenizer
 from tinygpt.utils import generate
@@ -71,16 +72,19 @@ def format_sft_prompt(instruction, input_text=""):
 def download_model(url, local_path):
     """Download model weights from URL to local path."""
     os.makedirs(os.path.dirname(local_path), exist_ok=True)
-    
+    # Write to a temp file and rename at the end. An interrupted download then never leaves
+    # a half-written file at local_path, which would look "available" but fail to load.
+    part_path = local_path + ".part"
+
     with requests.get(url, stream=True) as r:
         r.raise_for_status()
         total_size = int(r.headers.get('content-length', 0))
-        
+
         progress_bar = st.progress(0)
         status_text = st.empty()
-        
+
         downloaded = 0
-        with open(local_path, 'wb') as f:
+        with open(part_path, 'wb') as f:
             for chunk in r.iter_content(chunk_size=8192):
                 if chunk:
                     f.write(chunk)
@@ -89,9 +93,19 @@ def download_model(url, local_path):
                         progress = downloaded / total_size
                         progress_bar.progress(progress)
                         status_text.text(f"Downloaded {downloaded / 1024 / 1024:.1f}MB / {total_size / 1024 / 1024:.1f}MB")
-        
+
         progress_bar.empty()
         status_text.empty()
+
+    if (total_size and downloaded != total_size) or not is_valid_weights(part_path):
+        os.remove(part_path)
+        raise IOError(f"Download incomplete ({downloaded / 1024 / 1024:.1f} MB). Please try again.")
+    os.replace(part_path, local_path)
+
+
+def is_valid_weights(path):
+    """torch.save files are zip archives. A cut-off download fails this check."""
+    return zipfile.is_zipfile(path)
 
 @st.cache_resource
 def load_model(model_name):
@@ -182,6 +196,10 @@ with st.sidebar:
     
     # Model status
     model_path = MODEL_CONFIGS[selected_model]["local_path"]
+    if os.path.exists(model_path) and not is_valid_weights(model_path):
+        # Left over from an interrupted download (older versions wrote straight to this path).
+        os.remove(model_path)
+        st.error(f"The {selected_model} weights file was incomplete and has been removed. Please download it again.")
     if os.path.exists(model_path):
         st.success(f"✅ {selected_model} is available")
     else:
