@@ -34,7 +34,7 @@ TinyGPT balances **accessibility** and **performance**. It starts with a small s
 |---|---|---|---|
 | **TinyGPT** | ~51M | TinyStories (~300M tokens) | – |
 | **TinyGPT2** | ~95M | OpenWebText (2.1B tokens) | TinyGPT2-SFT (Stanford Alpaca) |
-| **TinyGPT2.1** | ~95M | FineWeb-Edu (3B tokens) | TinyGPT2.1-RAG (RAG SFT + DPO) |
+| **TinyGPT2.1** | ~95M | FineWeb-Edu (3B tokens) | TinyGPT2.1-Chat (general SFT), TinyGPT2.1-RAG (RAG SFT + DPO) |
 
 TinyGPT2 and TinyGPT2.1 have the same architecture. TinyGPT2.1 is trained on better data with a new training
 script, and it is better on all 8 benchmarks (see [Benchmarks](#benchmarks-)).
@@ -78,7 +78,7 @@ Shared architecture:
 | **Batch** | 262K tokens/step | 262K tokens/step |
 | **Precision** | bfloat16 + torch.compile | bfloat16 + torch.compile |
 | **Hardware** | RTX 3070 Ti (8GB) | RTX 3070 Ti Laptop (8GB), 16.6 h |
-| **Fine-tuned** | TinyGPT2-SFT: Stanford Alpaca (52K) | TinyGPT2.1-RAG: RAG SFT (285K examples) + DPO |
+| **Fine-tuned** | TinyGPT2-SFT: Stanford Alpaca (52K) | TinyGPT2.1-Chat: general SFT (495K examples)<br>TinyGPT2.1-RAG: RAG SFT (285K examples) + DPO |
 
 ### TinyGPT2-SFT (Instruction Fine-Tuned) 💬
 
@@ -87,6 +87,18 @@ Shared architecture:
 - **Training**: Response-only loss masking
 - **Prompt format**: `### Instruction: ... ### Response: ...`
 - **Capabilities**: Follows instructions, answers questions, writes creatively
+
+### TinyGPT2.1-Chat (General Instruction Tuning) 💬
+
+- **Base model**: TinyGPT2.1
+- **Training**: SFT for 2 epochs (~500M tokens, 12.7 h), response-only loss masking
+- **Data**: smol-smoltalk (407K, first turn only), 80K RAG examples, 8K small-talk examples
+  ("Hi", "Who are you?", with and without documents)
+- **Prompt format**: `### Instruction: ... ### Response:` for chat, or the RAG format below when you give it documents
+- **Capabilities**: Greets and chats normally, follows simple format rules, explains everyday topics, and can
+  answer from documents with `[n]` citations
+- **Limits**: Facts are often wrong, and math and code are mostly wrong (95M parameters is very small).
+  On documents it refuses more often than TinyGPT2.1-RAG, so use TinyGPT2.1-RAG for document question answering.
 
 ### TinyGPT2.1-RAG (Answers From Documents) 📄
 
@@ -105,6 +117,7 @@ Shared architecture:
 | TinyGPT2 | OpenWebText | 2.1B |
 | TinyGPT2-SFT | Stanford Alpaca | 52K examples |
 | TinyGPT2.1 | FineWeb-Edu | 3B |
+| TinyGPT2.1-Chat | smol-smoltalk, RAG examples, small talk | 495K examples |
 | TinyGPT2.1-RAG | MS MARCO, SQuAD v2, neural-bridge RAG, SlimOrca | 285K SFT examples + 19.8K DPO pairs |
 
 ## Installation 💿
@@ -169,6 +182,7 @@ For detailed Docker usage, see `docs/DOCKER.md`.
 - **TinyGPT2**: 95M base model (OpenWebText)
 - **TinyGPT2-SFT**: TinyGPT2 instruction fine-tuned on Alpaca
 - **TinyGPT2.1**: 95M base model (FineWeb-Edu)
+- **TinyGPT2.1-Chat**: TinyGPT2.1 instruction-tuned for general chat, with optional documents
 - **TinyGPT2.1-RAG**: TinyGPT2.1 fine-tuned to answer from documents with citations
 
 ### Quick Start Options
@@ -207,7 +221,8 @@ streamlit run main.py
 This launches a web application where you can:
 
 - Select any of the models
-- Paste documents and ask questions about them (TinyGPT2.1-RAG)
+- Chat normally (TinyGPT2.1-Chat)
+- Paste documents and ask questions about them (TinyGPT2.1-RAG, or TinyGPT2.1-Chat with documents)
 - Adjust generation parameters (temperature, top-k, top-p, max tokens)
 - See real-time streaming responses
 - Download models automatically from Hugging Face
@@ -220,6 +235,9 @@ python inference.py --checkpoint tinygpt/weights/tinygpt2_ckpt_2026_02_21_8_15_i
 
 # Instruction mode — single-turn, no memory
 python inference.py --checkpoint tinygpt/weights/tinygpt2_ckpt_2026_02_21_8_15_it.pth --mode instruction
+
+# TinyGPT2.1-Chat
+python inference.py --checkpoint tinygpt/weights/tinygpt2_1_chat.pth --mode instruction
 
 # Raw mode — direct text completion, no template
 python inference.py --checkpoint tinygpt/weights/tinygpt2_1_base.pth --mode raw
@@ -363,6 +381,10 @@ python sft.py --checkpoint runs/tinygpt2_fineweb_edu/models/ckpt_step11405.pth -
 
 # Resume SFT training
 python sft.py --checkpoint runs/tinygpt2_fineweb_edu/models/ckpt_step11405.pth --dataset rag --resume
+
+# General chat: smol-smoltalk + RAG pairs + small talk. This is how TinyGPT2.1-Chat was trained.
+# It reuses the RAG pairs in checkpoints_sft_rag/rag_pairs.jsonl, so run the RAG SFT below first.
+python sft.py --checkpoint runs/tinygpt2_fineweb_edu/models/ckpt_step11405.pth --dataset chat --epochs 2
 
 # RAG: answer from given documents with [n] citations, refuse when they lack the answer (TinyGPT2.1-RAG)
 python sft.py --checkpoint runs/tinygpt2_fineweb_edu/models/ckpt_step11405.pth --dataset rag \
@@ -682,6 +704,26 @@ Output:
 The human brain is capable of learning from this.
 In a study of 70 adults, neuroscientists at Rutgers University have discovered that the brain has the ability to make these connections.
 The research findings have been published in the latest issue of the journal Neuron.
+```
+
+### TinyGPT2.1-Chat
+
+Greedy decoding. The wrong answer is kept on purpose, to show the limits of a 95M model.
+
+```text
+Instruction: Hi
+Response:    Hello! How can I help you today?
+
+Instruction: Who are you?
+Response:    I'm TinyGPT, a small language model. I can answer questions, explain things and help with
+             writing. I can also answer questions about documents you give me.
+
+Instruction: What is the capital of Japan?
+Response:    The capital of Japan is Tokyo. Tokyo is a city known for its rich history, culture, and cultural
+             significance. ...
+
+Instruction: What is the largest planet in our solar system?
+Response:    The largest planet in our solar system is the Kuiper Belt, ...   (wrong: it is Jupiter)
 ```
 
 ### TinyGPT2.1-RAG

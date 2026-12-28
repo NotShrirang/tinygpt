@@ -14,6 +14,16 @@ st.set_page_config(page_title="TinyGPT", page_icon=":robot_face:", layout="wide"
 HF_BASE = "https://huggingface.co/NotShrirang/tinygpt/resolve/main"
 
 MODEL_CONFIGS = {
+    "TinyGPT2.1-Chat": {
+        "class": TinyGPT2,
+        "config": TinyGPT2Config(),
+        "local_path": "./tinygpt/weights/tinygpt2_1_chat.pth",
+        "download_url": f"{HF_BASE}/tinygpt2_1_chat.pth",
+        "description": "TinyGPT2.1 instruction-tuned for general chat (smol-smoltalk, small talk and RAG examples). "
+                       "Chat normally, or paste documents to ask questions about them.",
+        "sft": True,
+        "optional_docs": True,
+    },
     "TinyGPT2.1-RAG": {
         "class": TinyGPT2,
         "config": TinyGPT2Config(),
@@ -219,6 +229,8 @@ with st.sidebar:
     
     if selected_model == "TinyGPT2-SFT":
         st.info("💬 TinyGPT2-SFT is instruction fine-tuned — just type your question or instruction naturally.")
+    elif MODEL_CONFIGS[selected_model].get("optional_docs"):
+        st.info("💬 Chat normally, or paste documents below to ask about them. Leave the documents box empty for normal chat.")
     elif MODEL_CONFIGS[selected_model].get("rag"):
         st.info("📄 Paste documents below, then ask a question about them. Use a low temperature for the best answers.")
     
@@ -246,10 +258,12 @@ except Exception as e:
     st.stop()
 
 is_rag = MODEL_CONFIGS[selected_model].get("rag", False)
+optional_docs = MODEL_CONFIGS[selected_model].get("optional_docs", False)
 rag_docs = []
-if is_rag:
+if is_rag or optional_docs:
     docs_text = st.text_area(
-        "Documents (separate documents with a blank line)",
+        "Documents (optional, separate documents with a blank line)" if optional_docs
+        else "Documents (separate documents with a blank line)",
         height=200,
         placeholder="Rust is a systems programming language designed by Graydon Hoare.\n\n"
                     "Python emphasizes code readability.",
@@ -264,7 +278,8 @@ if user_input and is_rag and not rag_docs:
 
 if user_input:
     is_sft = MODEL_CONFIGS[selected_model].get("sft", False)
-    if is_rag:
+    # The chat model uses the RAG format when documents are given, and the instruction format otherwise.
+    if rag_docs:
         full_prompt = format_rag_prompt(rag_docs, user_input)
         n_prompt = len(tokenizer.encode(full_prompt, bos=False, eos=False))
         if n_prompt + max_new_tokens > 512:
@@ -332,5 +347,6 @@ with st.expander("Model Information", expanded=False):
     with col4:
         st.subheader("TinyGPT2.1")
         st.write("- **Training Data**: FineWeb-Edu, 3B tokens")
+        st.write("- **TinyGPT2.1-Chat**: general instruction tuning (smol-smoltalk + RAG + small talk)")
         st.write("- **TinyGPT2.1-RAG**: RAG SFT + DPO. Answers from documents with [n] citations")
         st.write("- **Prompt Format**: `### Documents: [1] ... ### Question: ... ### Response:`")

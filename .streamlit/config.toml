@@ -1,0 +1,6 @@
+[server]
+# Streamlit's file watcher walks every imported module, and torch.classes breaks that walk
+# ("Tried to instantiate class '__path__._path'"). The error is harmless but floods the logs.
+# The app does not need hot reload in deployment. The dev Docker profile turns it back on
+# with STREAMLIT_SERVER_FILE_WATCHER_TYPE=poll.
+fileWatcherType = "none"

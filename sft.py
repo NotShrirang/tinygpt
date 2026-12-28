@@ -464,6 +464,104 @@ def load_rag_pairs(tokenizer, block_size, n_marco, n_squad, n_general, unanswera
     return pairs if with_meta else [(p, r) for p, r, _ in pairs]
 
 
+# ----------------------------------------------------------------------------
+# Chat SFT: normal instruction following + small talk, with some RAG mixed in
+# ----------------------------------------------------------------------------
+# Small talk is rare in instruction datasets, so a model trained only on them (or
+# only on RAG) answers "Hi" badly. These short pairs fix that. With documents,
+# a greeting gets a greeting back plus an offer to answer from the documents.
+SMALL_TALK = [
+    (["Hi", "Hello", "Hey", "Hi there", "Hello there", "Hey there", "Good morning", "Good evening", "Yo", "Hiya"],
+     ["Hello! How can I help you today?", "Hi! What can I do for you?", "Hey! What would you like to talk about?"]),
+    (["How are you?", "How are you doing?", "How's it going?", "What's up?"],
+     ["I'm doing well, thanks for asking! How can I help you today?",
+      "All good here. What can I help you with?"]),
+    (["Who are you?", "What are you?", "What is your name?", "Introduce yourself."],
+     ["I'm TinyGPT, a small language model. I can answer questions, explain things and help with writing. "
+      "I can also answer questions about documents you give me.",
+      "I'm TinyGPT, a small AI assistant. Ask me a question and I'll do my best to help."]),
+    (["What can you do?", "How can you help me?", "What do you do?"],
+     ["I can answer questions, explain ideas, help with writing and summarize text. If you give me documents, "
+      "I can answer questions about them and cite where the answer came from."]),
+    (["Thanks", "Thank you", "Thanks a lot", "Thank you so much", "Cool, thanks", "Great, thanks!"],
+     ["You're welcome! Let me know if there's anything else I can help with.", "Happy to help!"]),
+    (["Bye", "Goodbye", "See you", "See you later", "Good night"],
+     ["Goodbye! Have a great day.", "See you later! Feel free to come back any time."]),
+    (["Ok", "Okay", "Cool", "Nice", "I see"],
+     ["Great! Is there anything else you'd like to know?", "Let me know if you have any other questions."]),
+]
+RAG_SMALL_TALK_RESPONSES = [
+    "Hello! I can answer questions about the documents you shared. What would you like to know?",
+    "Hi! Ask me a question about these documents and I'll answer from them.",
+]
+
+
+def small_talk_variants(rng, n):
+    """n short (user message, reply) pairs, with light casing and punctuation changes."""
+    out = []
+    for _ in range(n):
+        users, replies = rng.choice(SMALL_TALK)
+        u = rng.choice(users)
+        r = rng.random()
+        if r < 0.25:
+            u = u.lower()
+        elif r < 0.4:
+            u = u.rstrip("?.!") + rng.choice(["!", "!!", ".", ""])
+        out.append((u, rng.choice(replies)))
+    return out
+
+
+def load_chat_pairs(tokenizer, block_size, n_rag, rag_cache, n_small_talk=6000, seed=42):
+    """smol-smoltalk (first user/assistant turn) + small talk + RAG pairs. Shuffled (prompt, response) list."""
+    rng = random.Random(seed)
+    n_tok = lambda s: len(tokenizer.encode(s))
+    pairs, stats = [], {}
+
+    def add(source, prompt, response):
+        if n_tok(prompt) + n_tok(response) + 1 > block_size:  # skip, never cut
+            stats[source + " (skipped, too long)"] = stats.get(source + " (skipped, too long)", 0) + 1
+            return
+        pairs.append((prompt, response))
+        stats[source] = stats.get(source, 0) + 1
+
+    # 1. smol-smoltalk: SmolTalk filtered for small models (short, simple answers).
+    for row in tqdm.tqdm(load_dataset("HuggingFaceTB/smol-smoltalk", split="train"), desc="smol-smoltalk"):
+        msgs = row["messages"]
+        system = msgs[0]["content"] if msgs and msgs[0]["role"] == "system" else ""
+        turns = [m for m in msgs if m["role"] != "system"]
+        if len(turns) >= 2 and turns[0]["role"] == "user" and turns[1]["role"] == "assistant":
+            add("smol-smoltalk", format_prompt(turns[0]["content"], system=system), turns[1]["content"])
+
+    # 2. Small talk without documents.
+    for u, r in small_talk_variants(rng, n_small_talk):
+        add("small talk", format_prompt(u), r)
+
+    # 3. RAG pairs from the RAG SFT cache, so this model also answers from documents.
+    rag = []
+    if n_rag > 0:
+        if not os.path.exists(rag_cache):
+            raise SystemExit(f"No RAG cache at {rag_cache}. Run sft.py --dataset rag once, or pass --chat_rag 0.")
+        with open(rag_cache) as f:
+            f.readline()  # settings line
+            rag = [tuple(json.loads(line)) for line in f]
+        rng.shuffle(rag)
+        for p, r in rag[:n_rag]:
+            add("rag", p, r)
+
+    # 4. Small talk with documents: the docs of a RAG prompt plus a greeting.
+    for p, _ in rng.sample(rag, min(len(rag), n_small_talk // 3)):
+        docs = p.split("\n\n### Question:\n")[0]
+        users, _ = rng.choice(SMALL_TALK[:2])
+        add("small talk + docs", f"{docs}\n\n### Question:\n{rng.choice(users)}\n\n### Response:\n",
+            rng.choice(RAG_SMALL_TALK_RESPONSES))
+
+    rng.shuffle(pairs)
+    print("Chat SFT mix:")
+    for k in sorted(stats):
+        print(f"  {k:34s} {stats[k]:>8,}")
+    return pairs
+
+
 class PromptResponseDataset(Dataset):
     """Tokenized (prompt, response) pairs with loss on the response only. Stored compactly as int32."""
 
@@ -519,7 +617,8 @@ def load_pretrained(checkpoint_path, device):
 
 
 def sft_output_dir(args):
-    return args.out_dir or ("checkpoints_sft_rag" if args.dataset == "rag" else "checkpoints_sft")
+    default = {"rag": "checkpoints_sft_rag", "chat": "checkpoints_sft_chat"}.get(args.dataset, "checkpoints_sft")
+    return args.out_dir or default
 
 
 def print_banner(args, config, info, dataset_name, train_size, val_size, total_steps):
@@ -632,6 +731,28 @@ def train(args):
         val_dataset = PromptResponseDataset(pairs[:n_val], tokenizer, config.block_size)
         train_dataset = PromptResponseDataset(pairs[n_val:], tokenizer, config.block_size)
         dataset_display = f"RAG mix ({len(pairs):,})"
+    elif dataset_name == "chat":
+        cache_path = os.path.join(sft_output_dir(args), "chat_pairs.jsonl")
+        settings = dict(chat_rag=args.chat_rag, block_size=config.block_size, version=1)
+        pairs = None
+        if os.path.exists(cache_path):
+            with open(cache_path) as f:
+                if json.loads(f.readline()) == settings:
+                    pairs = [tuple(json.loads(line)) for line in f]
+                    print(f"Loaded {len(pairs):,} cached chat SFT pairs from {cache_path}")
+        if pairs is None:
+            pairs = load_chat_pairs(tokenizer, config.block_size, args.chat_rag,
+                                    os.path.join("checkpoints_sft_rag", "rag_pairs.jsonl"))
+            os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+            with open(cache_path + ".tmp", "w") as f:
+                f.write(json.dumps(settings) + "\n")
+                for p in pairs:
+                    f.write(json.dumps(p) + "\n")
+            os.replace(cache_path + ".tmp", cache_path)
+        n_val = max(500, len(pairs) // 50)
+        val_dataset = PromptResponseDataset(pairs[:n_val], tokenizer, config.block_size)
+        train_dataset = PromptResponseDataset(pairs[n_val:], tokenizer, config.block_size)
+        dataset_display = f"Chat mix: smol-smoltalk + small talk + RAG ({len(pairs):,})"
     elif dataset_name == "slimorca":
         print("Loading SlimOrca dataset...")
         ds = load_dataset("Open-Orca/SlimOrca", split="train")
@@ -875,7 +996,9 @@ if __name__ == "__main__":
     parser.add_argument("--gradient_accumulation_steps", type=int, default=8, help="Gradient accumulation steps (default: 8)")
     parser.add_argument("--eval_interval", type=int, default=100, help="Evaluate every N optimizer steps (default: 100)")
     parser.add_argument("--device", type=str, default=None, help="Device: cuda or cpu (default: auto)")
-    parser.add_argument("--dataset", type=str, default="slimorca", choices=["slimorca", "alpaca", "rag"],
+    parser.add_argument("--chat_rag", type=int, default=80_000,
+                        help="chat: RAG pairs to mix in from checkpoints_sft_rag/rag_pairs.jsonl (0 = none)")
+    parser.add_argument("--dataset", type=str, default="slimorca", choices=["slimorca", "alpaca", "rag", "chat"],
                         help="SFT dataset: 'slimorca' (500K), 'alpaca' (52K), or 'rag' (answer from documents)")
     parser.add_argument("--rag_marco", type=int, default=150_000, help="RAG: MS MARCO queries to read")
     parser.add_argument("--rag_squad", type=int, default=130_000, help="RAG: SQuAD v2 questions to use")
