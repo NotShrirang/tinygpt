@@ -438,6 +438,10 @@ class TinyGPT3(nn.Module):
             loss = loss + mtp_weight * mtp_total / len(self.mtp)
         return None, loss, parts
 
+    def all_logits(self, idx):
+        """Logits for every position (B, T, V), for scoring. No packing, no cache."""
+        return self.lm_head(self.norm_f(self.trunk(idx))).float()
+
     @torch.no_grad()
     def generate(self, idx, max_new_tokens, temperature=1.0, top_k=None, top_p=None,
                  presence_penalty=0.0, repetition_penalty=1.0, eos_id=None, use_cache=True):

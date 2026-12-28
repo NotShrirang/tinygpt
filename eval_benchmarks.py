@@ -15,8 +15,8 @@ Usage:
     # RAG test for SFT / DPO checkpoints
     python eval_benchmarks.py --models sft=checkpoints_sft_rag/sft_epoch2.pth --rag_only
 
-A model spec is either a HuggingFace name (gpt2, gpt2-medium, ...) or a TinyGPT .pth file,
-optionally prefixed with "label=".
+A model spec is either a HuggingFace name (gpt2, gpt2-medium, ...) or a TinyGPT .pth file
+(TinyGPT2) or .pt file (TinyGPT3), optionally prefixed with "label=".
 """
 import argparse
 import json
@@ -56,19 +56,40 @@ RANDOM_BASELINE = {"hellaswag": 0.25, "arc_easy": 0.25, "arc_challenge": 0.25, "
 
 def parse_spec(spec):
     label, _, target = spec.partition("=") if "=" in spec else (None, None, spec)
-    is_tiny = target.endswith(".pth")
+    is_tiny = target.endswith(".pth") or target.endswith(".pt")
     if label is None:
         label = os.path.splitext(os.path.basename(target))[0] if is_tiny else target
     return label, target, is_tiny
 
 
-def load_tinygpt(path, device):
-    """Load any TinyGPT2 checkpoint: plain state_dict, pretrain, SFT or DPO checkpoint."""
+class HFTokenizerAdapter:
+    """Gives a Hugging Face tokenizer the small interface the TinyGPT code uses."""
+
+    def __init__(self, name):
+        from transformers import AutoTokenizer
+        self.hf = AutoTokenizer.from_pretrained(name)
+        self.eos_id = self.hf.eos_token_id
+        self.pad_id = self.hf.eos_token_id
+
+    def encode(self, s, **kwargs):
+        return self.hf.encode(s, add_special_tokens=False)
+
+    def decode(self, ids):
+        return self.hf.decode(ids)
+
+
+def load_tinygpt(path, device, tokenizer_name="HuggingFaceTB/SmolLM2-360M"):
+    """Load any TinyGPT checkpoint: TinyGPT2 (plain state_dict, pretrain, SFT or DPO) or TinyGPT3."""
     ckpt = torch.load(path, map_location="cpu", weights_only=False)
+    saved = ckpt.get("config", {}) if isinstance(ckpt, dict) else {}
+    if "attn_every" in saved:  # TinyGPT3
+        from tinygpt.tinygpt3 import TinyGPT3
+        model = TinyGPT3.from_checkpoint(path, device).eval()
+        model.block_size = model.config.block_size
+        return model, HFTokenizerAdapter(tokenizer_name)
     state = ckpt.get("model_state_dict", ckpt) if isinstance(ckpt, dict) else ckpt
     state = {k.replace("_orig_mod.", ""): v for k, v in state.items()}
     config = TinyGPT2Config()
-    saved = ckpt.get("config", {}) if isinstance(ckpt, dict) else {}
     for k, v in saved.items():
         if hasattr(config, k) and not k.startswith("_") and not callable(v):
             setattr(config, k, v)
@@ -122,7 +143,10 @@ def make_tinygpt_lm(path, device, batch_size):
                 for j, x in enumerate(inputs):  # right padding is safe with causal attention
                     batch[j, :len(x)] = torch.tensor(x)
                 with torch.autocast("cuda", dtype=torch.bfloat16, enabled=self.dev.startswith("cuda")):
-                    logits, _, _ = self.model(batch.to(self.dev))
+                    if hasattr(self.model, "all_logits"):  # TinyGPT3
+                        logits = self.model.all_logits(batch.to(self.dev))
+                    else:
+                        logits, _, _ = self.model(batch.to(self.dev))
                 for j, i in enumerate(chunk):
                     n, t = len(inputs[j]), torch.tensor(targets[j], device=self.dev)
                     lp = F.log_softmax(logits[j, n - len(t):n].float(), dim=-1)
@@ -254,7 +278,10 @@ def build_rag_testset(n, n_inject, block_size, seed=0):
 def greedy_tinygpt(model, tok, prompt, max_new_tokens, device):
     ids = torch.tensor([tok.encode(prompt)], device=device)
     with torch.autocast("cuda", dtype=torch.bfloat16, enabled=device.startswith("cuda")):
-        out = model.generate(ids, max_new_tokens=max_new_tokens, top_k=1, eos_token_id=tok.eos_id)
+        if hasattr(model, "all_logits"):  # TinyGPT3
+            out = model.generate(ids, max_new_tokens=max_new_tokens, temperature=0, eos_id=tok.eos_id)
+        else:
+            out = model.generate(ids, max_new_tokens=max_new_tokens, top_k=1, eos_token_id=tok.eos_id)
     text = tok.decode(out[0, ids.shape[1]:].tolist())
     return text.split("<|endoftext|>")[0].strip()
 

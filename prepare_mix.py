@@ -122,14 +122,18 @@ def _process_file(job):
     from huggingface_hub import hf_hub_download
     t0 = time.time()
     path = None
-    for attempt in range(5):
+    retries = job["retries"]
+    for attempt in range(retries):
         try:
             path = hf_hub_download(job["repo"], job["file"], repo_type="dataset")
             break
-        except Exception as e:  # network hiccups
-            if attempt == 4:
+        except Exception as e:  # network hiccups and CDN errors (502s); partial downloads resume
+            if attempt == retries - 1:
                 raise
-            time.sleep(10 * (attempt + 1))
+            wait_s = min(300, 15 * (attempt + 1))
+            print(f"  download of {job['file']} failed ({str(e)[:120]}). Retry {attempt + 1}/{retries - 1} in {wait_s}s",
+                  flush=True)
+            time.sleep(wait_s)
     t_dl = time.time() - t0
 
     cap = job["cap"]
@@ -207,7 +211,7 @@ def prepare_source(src, args, pool):
                 break
             i = pending.pop(0)
             job = dict(id=i, repo=src["repo"], file=files[i], field=src["field"], kind=src["kind"],
-                       cap=budget - done_tokens, keep_raw=args.keep_raw,
+                       cap=budget - done_tokens, keep_raw=args.keep_raw, retries=args.download_retries,
                        val_tokens=0 if have_val else args.val_tokens,
                        out_stem=os.path.join(out, f"{i:05d}"))
             have_val = True
@@ -237,6 +241,8 @@ def main():
     ap.add_argument("--scale", type=float, default=1.0, help="Multiply every budget (e.g. 0.001 for a quick test)")
     ap.add_argument("--val_tokens", type=int, default=2_000_000, help="Held-out tokens per source")
     ap.add_argument("--keep_raw", action="store_true", help="Keep downloaded files in the HF cache")
+    ap.add_argument("--download_retries", type=int, default=30,
+                    help="Attempts per file (waits grow from 15 s to 5 min). Set HF_HUB_DOWNLOAD_TIMEOUT for slow links")
     args = ap.parse_args()
 
     specs = list(PRESETS[args.preset]) if args.preset else []
