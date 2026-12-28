@@ -185,3 +185,4 @@ runs/
 plot_metrics.py
 training_loss_curve.png
 hf_model_sft/
+*.onnx

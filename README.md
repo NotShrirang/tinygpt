@@ -333,6 +333,23 @@ TinyGPT runs smoothly on:
 - **Linux** ✅ (full liger-kernel optimization support)
 - **Docker** ✅ (all platforms)
 
+### ONNX Export 📦
+
+`export_onnx.py` converts a TinyGPT2 or TinyGPT2.1 weights file to ONNX and checks the result against PyTorch
+with onnxruntime. It needs `onnx` and `onnxruntime`.
+
+```bash
+python export_onnx.py --weights tinygpt/weights/tinygpt2_1_chat.pth --out tinygpt/weights/tinygpt2_1_chat
+```
+
+It writes two files:
+
+1. `<out>.onnx`: `input_ids` in, `logits` out. No cache. The simplest to use.
+2. `<out>_web.onnx`: with a KV cache (stored keys and values, so each new token only needs one step).
+   - Inputs: `input_ids`, `cos`/`sin` (RoPE tables for the new positions), `attn_mask` (0 = keep, -inf = mask),
+     and `past_key_i`/`past_value_i` per layer. These are empty on the first call.
+   - Outputs: `logits` and `present_key_i`/`present_value_i`. Pass these back as the next `past_*`.
+
 ## Training ⚙️
 
 ### TinyGPT
@@ -596,11 +613,12 @@ tinygpt/
 │   └── weights/              # Model weight files
 ├── prepare_data.py           # Download + tokenize FineWeb-Edu into uint16 shards
 ├── train_liger.py            # TinyGPT2.1 pretraining on the prepared shards
-├── sft.py                    # Supervised fine-tuning (Alpaca / SlimOrca / RAG)
+├── sft.py                    # Supervised fine-tuning (Alpaca / SlimOrca / RAG / chat)
 ├── dpo.py                    # DPO preference alignment (RAG / Anthropic HH-RLHF)
 ├── grpo.py                   # GRPO online RL for RAG with a rule-based reward
 ├── eval_benchmarks.py        # lm-eval benchmarks + RAG and prompt-injection test
 ├── inference.py              # CLI inference — chat, instruction, raw, and RAG (--doc) modes
+├── export_onnx.py            # Export TinyGPT2 / TinyGPT2.1 to ONNX (simple and KV-cache layouts)
 ├── main.py                   # Streamlit web UI (all models)
 ├── app.py                    # FastAPI REST API service
 ├── notebooks/                # Training notebooks
