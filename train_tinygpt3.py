@@ -499,8 +499,18 @@ def main():
         tokens_done += step_tokens
         tok_log += step_tokens
 
-        if not math.isfinite(sums["loss"]):
-            log(f"Loss is {sums['loss']} at step {step}. Stopping. Resume from the last checkpoint with a lower LR.")
+        # Decisions that end in a collective (save barrier, stop) must be the same on every rank, or DDP hangs.
+        # Rank 0 decides the clock-based ones, any rank can report a bad loss, and one all_reduce shares them.
+        want_save = master and ((time.time() - t_last_save) / 60 >= args.save_every_min or step == total_steps)
+        time_up = master and bool(args.max_hours) and (time.time() - t_start) / 3600 >= args.max_hours
+        bad_loss = not math.isfinite(sums["loss"])
+        if ddp:
+            flags = torch.tensor([want_save, time_up, bad_loss], dtype=torch.int32, device=device)
+            dist.all_reduce(flags, op=dist.ReduceOp.MAX)
+            want_save, time_up, bad_loss = (bool(x) for x in flags.tolist())
+
+        if bad_loss:
+            log(f"Loss is not finite at step {step}. Stopping. Resume from the last checkpoint with a lower LR.")
             break
 
         if step % args.log_every == 0 or step == 1:
@@ -532,8 +542,7 @@ def main():
         if args.sample_every and step % args.sample_every == 0:
             sample()
 
-        time_up = args.max_hours and (time.time() - t_start) / 3600 >= args.max_hours
-        if (time.time() - t_last_save) / 60 >= args.save_every_min or step == total_steps or time_up:
+        if want_save or time_up:
             if master:
                 save_checkpoint(os.path.join(models_dir, f"ckpt_step{step}.pt"), raw_model, opts, step,
                                 tokens_done, args, args.keep_last)
