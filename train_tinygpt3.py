@@ -36,6 +36,17 @@ from torch.nn.parallel import DistributedDataParallel as DDP
 
 from tinygpt.tinygpt3 import TinyGPT3, TinyGPT3Config, ZeroCenteredRMSNorm, make_pack_info
 
+DEFAULT_SAMPLE_PROMPTS = [
+    "The theory of evolution explains",
+    "The capital of France is Paris. The capital of Japan is",
+    "Water boils at 100 degrees Celsius at sea level. At higher altitudes, water boils at a lower temperature because",
+    "Question: A train travels 60 km in 1.5 hours. What is its average speed?\nAnswer:",
+    "def fibonacci(n):",
+    "def is_prime(n):\n    \"\"\"Return True if n is a prime number.\"\"\"\n",
+    "In this lesson, we will learn how photosynthesis works. First,",
+    "<|im_start|>user\nWhat are three tips for staying focused while studying?<|im_end|>\n<|im_start|>assistant\n",
+]
+
 PRESETS = {
     # ~369M (+15M MTP heads). Qwen3.5-0.8B layout and widths, smaller vocab and FFN.
     "full": dict(),
@@ -256,6 +267,10 @@ def main():
     ap.add_argument("--eval_every", type=int, default=250)
     ap.add_argument("--eval_tokens", type=parse_tokens, default=parse_tokens("1M"), help="Val tokens per source")
     ap.add_argument("--sample_every", type=int, default=1000)
+    ap.add_argument("--sample_prompts", default="",
+                    help="Text file with one prompt per line (write \\n for a newline inside a prompt). "
+                         "Default: a built-in set covering facts, reasoning, math, code and chat")
+    ap.add_argument("--sample_tokens", type=int, default=80, help="New tokens per sample")
     ap.add_argument("--save_every_min", type=float, default=30)
     ap.add_argument("--keep_last", type=int, default=3)
     ap.add_argument("--resume", action="store_true")
@@ -407,19 +422,35 @@ def main():
             res["val_avg"] = sum(res.values()) / len(res)
         return res
 
+    if args.sample_prompts:
+        with open(args.sample_prompts) as f:
+            sample_prompts = [l.rstrip("\n").replace("\\n", "\n") for l in f if l.strip()]
+    else:
+        sample_prompts = DEFAULT_SAMPLE_PROMPTS
+    samples_path = os.path.join(args.out_dir, "samples.jsonl")
+
     def sample():
+        """Generate from each sample prompt. Logged, and appended to <out_dir>/samples.jsonl."""
         if not master:
             return
         try:
             from transformers import AutoTokenizer
             tok = AutoTokenizer.from_pretrained(meta["tokenizer"])
-            for prompt in ["The theory of evolution explains", "def fibonacci(n):"]:
-                ids = torch.tensor([tok.encode(prompt)], device=device)
-                with torch.autocast("cuda", dtype=torch.bfloat16):
-                    out = raw_model.generate(ids, 60, temperature=0.8, top_k=20, presence_penalty=1.0, eos_id=eos_id)
-                log(f"  sample: {tok.decode(out[0].tolist())!r}")
+            raw_model.eval()
+            with open(samples_path, "a") as fh:
+                for prompt in sample_prompts:
+                    ids = torch.tensor([tok.encode(prompt, add_special_tokens=False)], device=device)
+                    with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
+                        out = raw_model.generate(ids, args.sample_tokens, temperature=0.8, top_k=20,
+                                                 presence_penalty=1.0, eos_id=eos_id)
+                    completion = tok.decode(out[0, ids.shape[1]:].tolist())
+                    log(f"  sample: {prompt + completion!r}")
+                    fh.write(json.dumps(dict(step=step, tokens=step * args.batch_tokens,
+                                             prompt=prompt, completion=completion)) + "\n")
         except Exception as e:  # never kill training for a sample
             log(f"  sample failed: {e}")
+        finally:
+            raw_model.train()
 
     # Training loop
     model.train()
