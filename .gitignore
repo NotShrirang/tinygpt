@@ -186,3 +186,7 @@ plot_metrics.py
 training_loss_curve.png
 hf_model_sft/
 *.onnx
+
+# Released model files are downloaded from Hugging Face, not tracked. Keep the README.
+tinygpt/weights/*
+!tinygpt/weights/README.md

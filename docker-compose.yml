@@ -80,7 +80,7 @@ services:
     profiles:
       - dev
     command:
-      ["python", "app.py", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+      ["python", "api/app.py", "--host", "0.0.0.0", "--port", "8000", "--reload"]
 
 networks:
   default:

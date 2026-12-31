@@ -8,7 +8,7 @@ toward answers that beat their group, with a KL penalty that keeps it close to t
 No reward model and no value network are needed, because the reward can be checked by rules.
 
 Usage:
-    python grpo.py --checkpoint checkpoints_sft_rag/sft_epoch2.pth
+    python scripts/grpo.py --checkpoint checkpoints_sft_rag/sft_epoch2.pth
 """
 import argparse
 import csv

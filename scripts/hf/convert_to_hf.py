@@ -2,7 +2,7 @@
 Convert TinyGPT2 checkpoints (.pth/.pt) to HuggingFace format.
 
 Usage:
-    python convert_to_hf.py \
+    python scripts/hf/convert_to_hf.py \
         --checkpoint checkpoints_sft_alpace52k_openwebtext_95M/sft_epoch3.pth \
         --output_dir hf_model/ \
         --variant tinygpt2          # or tinygpt2.1

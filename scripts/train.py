@@ -3,7 +3,7 @@ import torch.nn as nn
 from torch.nn import functional as F
 import torch.optim.lr_scheduler as lr_scheduler
 from torch.utils.data import DataLoader, Subset
-import tqdm
+from tqdm.auto import tqdm
 import json
 import datasets
 from typing import List
@@ -291,7 +291,7 @@ def generate(model, idx, max_new_tokens):
 with open("losses.txt", "w") as f:
 	f.write("Step,Learing Rate,Training Loss,Validation Loss,Output\n")
 
-for iter, batch in enumerate(tqdm.notebook.tqdm(train_dataloader, total=len(train_dataloader))):
+for iter, batch in enumerate(tqdm(train_dataloader, total=len(train_dataloader))):
     # inputs, targets = batch['text'], batch['text']
     inputs = batch['input'][:, :-1]
     targets = batch['input'][:, 1:]
@@ -322,7 +322,7 @@ for iter, batch in enumerate(tqdm.notebook.tqdm(train_dataloader, total=len(trai
         with torch.no_grad():
             val_loss = 0
             train_loss = loss.item() * gradient_accumulation_steps
-            for batch in tqdm.notebook.tqdm(valid_dataloader, total=len(valid_dataloader)):
+            for batch in tqdm(valid_dataloader, total=len(valid_dataloader)):
                 # inputs, targets = batch['text'], batch['text']
                 inputs = batch['input'][:, :-1]
                 targets = batch['input'][:, 1:]

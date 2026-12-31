@@ -133,7 +133,7 @@ def main():
     except requests.exceptions.ConnectionError:
         print("❌ Error: Could not connect to TinyGPT API")
         print("   Make sure the API server is running on http://localhost:8000")
-        print("   Start with: python app.py or docker-compose up tinygpt-api")
+        print("   Start with: python api/app.py or docker-compose up tinygpt-api")
     
     except requests.exceptions.HTTPError as e:
         print(f"❌ HTTP Error: {e}")

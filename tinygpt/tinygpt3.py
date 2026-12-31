@@ -28,8 +28,13 @@ RoPE is computed in fp32 on the fly instead of being stored as a complex
 buffer (a complex buffer loses its imaginary part when the model is cast to
 bf16, the bug that broke DPO for TinyGPT2).
 
-Needs `flash-linear-attention` (import name `fla`). This module is kept out
-of tinygpt/__init__.py so the Streamlit app does not need that package.
+Gated DeltaNet backends:
+  - "fla": the flash-linear-attention Triton kernels (import name `fla`). Needed
+    for training. CUDA only.
+  - "torch": a plain PyTorch version of the same layer, with the same weights.
+    Inference only (one sequence at a time, no packing). Runs anywhere,
+    including CPU, so the Streamlit app and CPU inference do not need `fla`.
+  "auto" picks "fla" when it is installed and "torch" otherwise.
 """
 import math
 from dataclasses import dataclass, asdict, fields
@@ -40,7 +45,10 @@ import torch.nn.functional as F
 from torch.utils.checkpoint import checkpoint
 from torch.nn.attention.flex_attention import flex_attention, create_block_mask
 
-from fla.layers import GatedDeltaNet
+try:
+    from fla.layers import GatedDeltaNet
+except ImportError:  # CPU-only installs: use the "torch" backend below
+    GatedDeltaNet = None
 
 
 @dataclass
@@ -223,6 +231,133 @@ class GatedAttention(nn.Module):
         return self.o_proj(y)
 
 
+class _GatedRMSNorm(nn.Module):
+    """RMSNorm of the Gated DeltaNet output, times SiLU(gate). Same math as fla's FusedRMSNormGated."""
+
+    def __init__(self, dim, eps):
+        super().__init__()
+        self.weight = nn.Parameter(torch.ones(dim))
+        self.eps = eps
+
+    def forward(self, x, g):
+        x = x.float()
+        x = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps) * self.weight.float()
+        return x * F.silu(g.float())
+
+
+def _chunked_delta_rule(q, k, v, g, beta, S, chunk=32):  # 32: the triangular solve is much slower at 64 on CPU
+    """The gated delta rule over a whole prompt, in chunks of `chunk` tokens.
+
+    Gives the same result as running the recurrence token by token, but needs only
+    one Python step per chunk. Inside a chunk the updates are solved together with
+    a triangular solve (the "WY" form, as in fla's chunked reference code).
+    q, k: (B, T, H, K) normalized (q also scaled), v: (B, T, H, V), g (log decay)
+    and beta: (B, T, H), S: (B, H, K, V). Returns o (B, T, H, V) and the new S.
+    """
+    B, T, H, _ = q.shape
+    V = v.shape[-1]
+    pad = (chunk - T % chunk) % chunk  # padded tokens have k = 0 and g = 0, so they change nothing
+    q, k, v = (F.pad(t, (0, 0, 0, 0, 0, pad)) for t in (q, k, v))
+    g, beta = (F.pad(t, (0, 0, 0, pad)) for t in (g, beta))
+    n = (T + pad) // chunk
+    q, k, v = (t.view(B, n, chunk, H, -1).permute(0, 3, 1, 2, 4) for t in (q, k, v))  # (B, H, n, C, d)
+    g, beta = (t.view(B, n, chunk, H).permute(0, 3, 1, 2) for t in (g, beta))          # (B, H, n, C)
+
+    gc = g.cumsum(-1)                                                    # decay from the chunk start
+    decay = (gc[..., :, None] - gc[..., None, :]).tril().exp().tril()   # decay from token j to token i
+    k_beta, v_beta = k * beta[..., None], v * beta[..., None]
+    lower = torch.tril(torch.ones(chunk, chunk, dtype=torch.bool, device=q.device), -1)
+    causal = torch.tril(torch.ones(chunk, chunk, dtype=torch.bool, device=q.device))
+    M = (k_beta @ k.transpose(-1, -2)) * decay * lower
+    eye = torch.eye(chunk, device=q.device).expand_as(M)
+    Tm = torch.linalg.solve_triangular(eye + M, eye, upper=False, unitriangular=True)
+    u = Tm @ v_beta                                   # values after the in-chunk updates
+    w = Tm @ (k_beta * gc.exp()[..., None])           # how much each token reads from the start state
+
+    o = torch.empty_like(u)
+    for i in range(n):
+        qi, ki, gi = q[:, :, i], k[:, :, i], gc[:, :, i]
+        v_new = u[:, :, i] - w[:, :, i] @ S
+        attn = (qi @ ki.transpose(-1, -2)) * decay[:, :, i] * causal
+        o[:, :, i] = (qi * gi.exp()[..., None]) @ S + attn @ v_new
+        last = gi[..., -1]
+        S = S * last.exp()[..., None, None] + (ki * (last[..., None] - gi).exp()[..., None]).transpose(-1, -2) @ v_new
+    o = o.permute(0, 2, 3, 1, 4).reshape(B, n * chunk, H, V)[:, :T]
+    return o, S
+
+
+class TorchGatedDeltaNet(nn.Module):
+    """Gated DeltaNet in plain PyTorch, for inference on any device (including CPU).
+
+    Same parameter names and shapes as fla's GatedDeltaNet, so the same state dict
+    loads into either one. The recurrence, per token:
+        S = exp(g) * S                    (decay, g = -exp(A_log) * softplus(a + dt_bias))
+        S = S + k (beta * (v - k S))^T    (delta rule update)
+        o = q S
+    with L2-normalized q and k, q scaled by 1/sqrt(head_dim), and beta = sigmoid(b).
+    The state per layer is (heads, head_dim, head_v_dim), so memory does not grow
+    with the context.
+    """
+
+    def __init__(self, hidden_size, expand_v, head_dim, num_heads, layer_idx, norm_eps, conv_size=4):
+        super().__init__()
+        self.layer_idx, self.num_heads = layer_idx, num_heads
+        self.head_k_dim, self.head_v_dim = head_dim, int(head_dim * expand_v)
+        self.key_dim, self.value_dim = num_heads * self.head_k_dim, num_heads * self.head_v_dim
+        self.conv_size = conv_size
+        self.q_proj = nn.Linear(hidden_size, self.key_dim, bias=False)
+        self.k_proj = nn.Linear(hidden_size, self.key_dim, bias=False)
+        self.v_proj = nn.Linear(hidden_size, self.value_dim, bias=False)
+        self.a_proj = nn.Linear(hidden_size, num_heads, bias=False)
+        self.b_proj = nn.Linear(hidden_size, num_heads, bias=False)
+        self.A_log = nn.Parameter(torch.zeros(num_heads))
+        self.dt_bias = nn.Parameter(torch.zeros(num_heads))
+        self.q_conv1d = nn.Conv1d(self.key_dim, self.key_dim, conv_size, groups=self.key_dim, bias=False)
+        self.k_conv1d = nn.Conv1d(self.key_dim, self.key_dim, conv_size, groups=self.key_dim, bias=False)
+        self.v_conv1d = nn.Conv1d(self.value_dim, self.value_dim, conv_size, groups=self.value_dim, bias=False)
+        self.g_proj = nn.Linear(hidden_size, self.value_dim, bias=False)
+        self.o_norm = _GatedRMSNorm(self.head_v_dim, norm_eps)
+        self.o_proj = nn.Linear(self.value_dim, hidden_size, bias=False)
+
+    def _conv(self, conv, x, state):
+        """Causal depthwise conv + SiLU over (B, T, D), continuing from state (B, D, conv_size - 1)."""
+        x = x.transpose(1, 2)
+        if state is None:
+            state = x.new_zeros(x.size(0), x.size(1), self.conv_size - 1)
+        x = torch.cat([state.to(x.dtype), x], dim=2)
+        y = F.conv1d(x, conv.weight.to(x.dtype), groups=x.size(1))
+        return F.silu(y).transpose(1, 2), x[:, :, -(self.conv_size - 1):]
+
+    def forward(self, x, cache=None):
+        B, T, _ = x.shape
+        H, K, V = self.num_heads, self.head_k_dim, self.head_v_dim
+        last = cache.layers[self.layer_idx] if cache is not None else None
+        conv_q, conv_k, conv_v = last["conv"] if last else (None, None, None)
+        q, conv_q = self._conv(self.q_conv1d, self.q_proj(x), conv_q)
+        k, conv_k = self._conv(self.k_conv1d, self.k_proj(x), conv_k)
+        v, conv_v = self._conv(self.v_conv1d, self.v_proj(x), conv_v)
+
+        q = F.normalize(q.float().view(B, T, H, K), dim=-1, eps=1e-6) * K ** -0.5
+        k = F.normalize(k.float().view(B, T, H, K), dim=-1, eps=1e-6)
+        v = v.float().view(B, T, H, V)
+        beta = torch.sigmoid(self.b_proj(x).float())                                        # (B, T, H)
+        g = -self.A_log.float().exp() * F.softplus(self.a_proj(x).float() + self.dt_bias.float())  # log decay
+
+        S = last["state"] if last else x.new_zeros(B, H, K, V, dtype=torch.float32)
+        if T == 1:  # generation step
+            S = S * g[:, 0].exp()[..., None, None]
+            delta = beta[:, 0, :, None] * (v[:, 0] - torch.einsum("bhk,bhkv->bhv", k[:, 0], S))
+            S = S + k[:, 0, :, :, None] * delta[:, :, None, :]
+            o = torch.einsum("bhk,bhkv->bhv", q[:, 0], S)[:, None]                          # (B, 1, H, V)
+        else:  # prompt: same result, computed in chunks
+            o, S = _chunked_delta_rule(q, k, v, g, beta, S)
+
+        if cache is not None:
+            cache.layers[self.layer_idx] = {"conv": (conv_q, conv_k, conv_v), "state": S}
+        o = self.o_norm(o, self.g_proj(x).view(B, T, H, V)).to(x.dtype)
+        return self.o_proj(o.reshape(B, T, H * V))
+
+
 class SwiGLU(nn.Module):
     def __init__(self, dim, hidden):
         super().__init__()
@@ -235,13 +370,16 @@ class SwiGLU(nn.Module):
 
 
 class Block(nn.Module):
-    def __init__(self, cfg: TinyGPT3Config, idx: int, kind: str):
+    def __init__(self, cfg: TinyGPT3Config, idx: int, kind: str, gdn_backend: str = "fla"):
         super().__init__()
         self.idx, self.kind = idx, kind
         self.norm1 = ZeroCenteredRMSNorm(cfg.n_embd, cfg.norm_eps)
         self.norm2 = ZeroCenteredRMSNorm(cfg.n_embd, cfg.norm_eps)
         if kind == "attn":
             self.mixer = GatedAttention(cfg)
+        elif gdn_backend == "torch":
+            self.mixer = TorchGatedDeltaNet(cfg.n_embd, cfg.gdn_expand_v, cfg.gdn_head_dim, cfg.gdn_heads,
+                                            layer_idx=idx, norm_eps=cfg.norm_eps)
         else:
             self.mixer = GatedDeltaNet(
                 hidden_size=cfg.n_embd, expand_v=cfg.gdn_expand_v, head_dim=cfg.gdn_head_dim,
@@ -254,6 +392,10 @@ class Block(nn.Module):
         if self.kind == "attn":
             h = self.mixer(h, cos, sin, block_mask=None if pack is None else pack.block_mask,
                            kv=None if cache is None else cache.kv[self.idx])
+        elif isinstance(self.mixer, TorchGatedDeltaNet):
+            if pack is not None:
+                raise NotImplementedError("Packed training needs the fla backend.")
+            h = self.mixer(h, cache=cache)
         elif pack is not None:
             # fla's varlen path: one flattened sequence, the state restarts at every cu_seqlens entry.
             B, T, C = h.shape
@@ -334,11 +476,15 @@ def chunked_kd_loss(h, weight, teacher_logits, mask, temperature=1.0, chunk=4096
 # Model
 # ----------------------------------------------------------------------------
 class TinyGPT3(nn.Module):
-    def __init__(self, cfg: TinyGPT3Config):
+    def __init__(self, cfg: TinyGPT3Config, gdn_backend: str = "auto"):
         super().__init__()
-        self.config = cfg
+        if gdn_backend == "auto":
+            gdn_backend = "fla" if GatedDeltaNet is not None else "torch"
+        if gdn_backend == "fla" and GatedDeltaNet is None:
+            raise ImportError("gdn_backend='fla' needs flash-linear-attention (pip install flash-linear-attention).")
+        self.config, self.gdn_backend = cfg, gdn_backend
         self.tok_emb = nn.Embedding(cfg.vocab_size, cfg.n_embd)
-        self.blocks = nn.ModuleList([Block(cfg, i, kind) for i, kind in enumerate(cfg.layer_types())])
+        self.blocks = nn.ModuleList([Block(cfg, i, kind, gdn_backend) for i, kind in enumerate(cfg.layer_types())])
         self.norm_f = ZeroCenteredRMSNorm(cfg.n_embd, cfg.norm_eps)
         self.lm_head = nn.Linear(cfg.n_embd, cfg.vocab_size, bias=False)
         self.lm_head.weight = self.tok_emb.weight  # tied
@@ -451,6 +597,17 @@ class TinyGPT3(nn.Module):
         presence_penalty subtracts a fixed amount from the logit of every token that
         already appeared in the output (Qwen recommends 1.5-2.0 against loops).
         """
+        out = [idx]
+        for nxt in self.generate_stream(idx, max_new_tokens, temperature, top_k, top_p, presence_penalty,
+                                        repetition_penalty, eos_id, use_cache):
+            out.append(nxt)
+        return torch.cat(out, dim=1)
+
+    @torch.no_grad()
+    def generate_stream(self, idx, max_new_tokens, temperature=1.0, top_k=None, top_p=None,
+                        presence_penalty=0.0, repetition_penalty=1.0, eos_id=None, use_cache=True):
+        """Same as generate, but yields each new token as a (B, 1) tensor as soon as it is sampled.
+        The eos token is yielded too, then the stream ends."""
         was_training = self.training
         self.eval()
         cache = HybridCache(self.config.n_layer) if use_cache else None
@@ -479,6 +636,7 @@ class TinyGPT3(nn.Module):
                 nxt = torch.multinomial(probs, 1)
             generated.scatter_(1, nxt, True)
             idx = torch.cat([idx, nxt], dim=1)
+            yield nxt
             if eos_id is not None and (nxt == eos_id).all():
                 break
             if use_cache:
@@ -486,14 +644,22 @@ class TinyGPT3(nn.Module):
             else:
                 logits, _, _ = self(idx)
         self.train(was_training)
-        return idx
 
     @classmethod
-    def from_checkpoint(cls, path, device="cpu"):
-        ckpt = torch.load(path, map_location="cpu", weights_only=False)
-        cfg = TinyGPT3Config.from_dict(ckpt["config"])
-        model = cls(cfg)
+    def from_checkpoint(cls, path, device="cpu", gdn_backend=None, dtype=None):
+        """Load a checkpoint (training checkpoint or release weights).
+
+        gdn_backend defaults to "torch" on CPU and "auto" elsewhere. The MTP heads are
+        dropped (they are only used in training). dtype defaults to float32 on CPU.
+        """
+        ckpt = torch.load(path, map_location="cpu", weights_only=False, mmap=True)
+        cfg = TinyGPT3Config.from_dict({**ckpt["config"], "mtp_depth": 0})
+        if gdn_backend is None:
+            gdn_backend = "torch" if torch.device(device).type == "cpu" else "auto"
+        model = cls(cfg, gdn_backend=gdn_backend)
         sd = ckpt.get("model_state_dict", ckpt)
         sd = {k.removeprefix("_orig_mod.").removeprefix("module."): v for k, v in sd.items()}
-        model.load_state_dict(sd)
-        return model.to(device)
+        model.load_state_dict({k: v for k, v in sd.items() if not k.startswith("mtp.")})
+        if dtype is None and torch.device(device).type == "cpu":
+            dtype = torch.float32
+        return model.to(device=device, dtype=dtype)

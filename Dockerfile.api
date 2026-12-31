@@ -13,8 +13,9 @@ RUN apt-get update && apt-get install -y \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy application code
+# Copy application code (PYTHONPATH lets api/app.py import the tinygpt package)
 COPY . .
+ENV PYTHONPATH=/app
 
 # Create weights directory
 RUN mkdir -p tinygpt/weights
@@ -27,4 +28,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
     CMD curl -f http://localhost:8000/health || exit 1
 
 # Run the API
-CMD ["python", "app.py", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["python", "api/app.py", "--host", "0.0.0.0", "--port", "8000"]

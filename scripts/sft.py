@@ -540,7 +540,7 @@ def load_chat_pairs(tokenizer, block_size, n_rag, rag_cache, n_small_talk=6000, 
     rag = []
     if n_rag > 0:
         if not os.path.exists(rag_cache):
-            raise SystemExit(f"No RAG cache at {rag_cache}. Run sft.py --dataset rag once, or pass --chat_rag 0.")
+            raise SystemExit(f"No RAG cache at {rag_cache}. Run scripts/sft.py --dataset rag once, or pass --chat_rag 0.")
         with open(rag_cache) as f:
             f.readline()  # settings line
             rag = [tuple(json.loads(line)) for line in f]

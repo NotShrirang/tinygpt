@@ -8,7 +8,7 @@ can find and copy a fact from far back in a long context.
 Prints a grid of accuracy by context length (rows) and needle depth (columns).
 
 Example:
-    python eval_needle.py --checkpoint runs/tinygpt3/models/final_model.pt \
+    python scripts/eval_needle.py --checkpoint runs/tinygpt3/models/final_model.pt \
         --haystack data/mix/fineweb_edu/val.bin --lengths 1024 2048 4096 8192 --trials 20
 """
 import argparse

@@ -1,31 +1,42 @@
 # Weights Folder
 
-This folder contains pre-trained model weights used by the TinyGPT project. These weights are essential for the model's inference and fine-tuning processes.
+This folder holds the model weights. The Streamlit app (`main.py`) and the terminal chat (`inference.py`) download a file here from [Hugging Face](https://huggingface.co/NotShrirang/tinygpt) the first time you pick its model.
 
-## Contents
+## Release files
 
-- **Model Weights**: `.pt` files storing the parameters of the trained TinyGPT model.
-- **Metadata**: Any additional files providing context or details about the weights, such as training configuration or dataset information.
+| File | Model | Notes |
+|---|---|---|
+| `tinygpt3_369m_dpo.pt` | TinyGPT3-369M (DPO) | bf16 weights, 738 MB. Newest model. |
+| `tinygpt3_tokenizer.json` | TinyGPT3 tokenizer | SmolLM2 tokenizer (49,152 tokens). Needed with the file above. |
+| `tinygpt2_1_chat.pth` | TinyGPT2.1-Chat | General chat, optional documents |
+| `tinygpt2_1_rag.pth` | TinyGPT2.1-RAG | Answers from documents with citations |
+| `tinygpt2_1_base.pth` | TinyGPT2.1 | Base model (FineWeb-Edu) |
+| `tinygpt2_ckpt_2026_02_21_8_15_it.pth` | TinyGPT2-SFT | Alpaca instruction tuning |
+| `tinygpt2_ckpt_2026_02_18_20_42.pth` | TinyGPT2 | Base model (OpenWebText) |
+| `final_model_tiny_stories_tiktoken_best22042025_1_weights.pt` | TinyGPT | TinyStories |
 
-## Usage
+The older models use the GPT-2 tokenizer from tiktoken, so they need no tokenizer file.
 
-To use the weights in the TinyGPT project:
+To download the TinyGPT3 files by hand:
 
-1. Ensure the weights are placed in this directory.
-2. Load the weights in your script using the appropriate model loading function.
-
-Example:
-
-```python
-from tinygpt.model import TinyGPT
-
-model = TinyGPT()
-model.load_weights('weights/your_weights_file.pt')
+```bash
+wget -P tinygpt/weights https://huggingface.co/NotShrirang/tinygpt/resolve/main/tinygpt3_369m_dpo.pt
+wget -P tinygpt/weights https://huggingface.co/NotShrirang/tinygpt/resolve/main/tinygpt3_tokenizer.json
 ```
 
-## Notes
+## Loading
 
-- Ensure compatibility between the weights and the model version.
-- For training or fine-tuning, refer to the main project documentation.
+```python
+from tokenizers import Tokenizer
+from tinygpt.tinygpt3 import TinyGPT3
+from tinygpt import TinyGPT2
 
-For more details, visit the [TinyGPT Documentation](../README.md).
+# TinyGPT3 (runs on CPU)
+model = TinyGPT3.from_checkpoint("tinygpt/weights/tinygpt3_369m_dpo.pt", "cpu")
+tok = Tokenizer.from_file("tinygpt/weights/tinygpt3_tokenizer.json")
+
+# TinyGPT2 / TinyGPT2.1
+model = TinyGPT2.from_pretrained("tinygpt/weights/tinygpt2_1_chat.pth", device="cpu")
+```
+
+See the [main README](../../README.md) for the chat format and the recommended sampling settings.

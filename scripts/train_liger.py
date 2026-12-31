@@ -2,15 +2,15 @@
 TinyGPT2.1 (95M) pretraining on pre-tokenized FineWeb-Edu.
 
 Run prepare_data.py first. Then:
-    python train_liger.py                       # TinyGPT2.1 (95M), all prepared tokens
-    python train_liger.py --tokens 2e9          # stop after 2B tokens
-    python train_liger.py --resume              # continue the latest checkpoint
+    python scripts/train_liger.py                       # TinyGPT2.1 (95M), all prepared tokens
+    python scripts/train_liger.py --tokens 2e9          # stop after 2B tokens
+    python scripts/train_liger.py --resume              # continue the latest checkpoint
 
 What makes it fast and good (vs. the old script):
   1. Packed sequences from uint16 shards. No padding, no truncated documents,
      no tokenization during training.
-  2. Whole-model torch.compile with plain cross-entropy. On this GPU this is
-     ~1.6x faster than Liger fused loss under compile, and uses less memory.
+  2. Whole-model torch.compile with plain cross-entropy. In our tests this was
+     faster than Liger fused loss under compile, and used less memory.
   3. Muon for hidden weight matrices, AdamW for embeddings, norms and biases.
      Muon reaches the same loss with fewer tokens than AdamW.
   4. Warmup-stable-decay LR schedule (linear decay to 0 at the end).
@@ -18,7 +18,7 @@ What makes it fast and good (vs. the old script):
   6. GPT-2 style scaled init for residual projections.
 
 The architecture is unchanged, so checkpoints still work with sft.py, dpo.py,
-inference.py, main.py, app.py and convert_to_hf.py.
+inference.py, main.py, api/app.py and hf/convert_to_hf.py.
 """
 import os
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
@@ -59,7 +59,7 @@ EVAL_PROMPTS = [
     "The first computer was invented",
 ]
 
-# Defaults tuned for an 8 GB RTX 3070 Ti Laptop GPU.
+# Defaults fit an 8 GB GPU.
 DEFAULT_MICRO_BATCH = 16
 DEFAULT_OUT_DIR = "runs/tinygpt2_fineweb_edu"
 
@@ -130,8 +130,8 @@ class Prefetcher:
 def build_model(model_config, pad_id, device):
     model = TinyGPT2(model_config, pad_id=pad_id)
 
-    # Plain CE: fastest under full torch.compile on this GPU (Liger fused loss
-    # inside a compiled graph used ~2.5x more memory and was slower).
+    # Plain CE: fastest under full torch.compile in our tests (Liger fused loss
+    # inside a compiled graph used much more memory and was slower).
     model.use_fused_loss = False
     model.loss_fn = nn.CrossEntropyLoss(ignore_index=pad_id)
 

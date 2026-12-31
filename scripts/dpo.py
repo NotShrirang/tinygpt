@@ -538,7 +538,7 @@ def train(args):
                 'config': {k: v for k, v in inspect.getmembers(config) if not k.startswith('__')},
             }, emergency_path)
             print(f"  Emergency checkpoint saved to {emergency_path}")
-            print(f"  Resume with: python dpo.py --checkpoint {args.checkpoint} --dataset {args.dataset} --resume")
+            print(f"  Resume with: python scripts/dpo.py --checkpoint {args.checkpoint} --dataset {args.dataset} --resume")
             print(f"{'!'*60}")
         except Exception as e:
             print(f"  Failed to save emergency checkpoint: {e}")

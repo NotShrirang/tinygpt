@@ -23,8 +23,8 @@ Source spec (repeat --source):
     written with the <|im_start|>/<|im_end|> chat template).
 
 Examples:
-    python prepare_mix.py --out_dir data/mix --preset tinygpt3 --workers 48
-    python prepare_mix.py --out_dir data/tiny --preset tinygpt3 --scale 0.001   # quick test
+    python scripts/prepare_mix.py --out_dir data/mix --preset tinygpt3 --workers 16
+    python scripts/prepare_mix.py --out_dir data/tiny --preset tinygpt3 --scale 0.001   # quick test
 """
 import argparse
 import gzip

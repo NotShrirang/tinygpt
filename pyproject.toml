@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tinygpt"
+version = "1.0.0"
+description = "Small GPT-style language models (TinyGPT, TinyGPT2, TinyGPT3) trained from scratch"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+# Dependencies live in requirements.txt (app) and requirements/requirements.train.txt (training),
+# so installing the package does not pick a torch build for you.
+dependencies = []
+
+[tool.setuptools.packages.find]
+include = ["tinygpt*"]

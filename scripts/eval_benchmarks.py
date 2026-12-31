@@ -8,12 +8,12 @@ Compare TinyGPT checkpoints with GPT-2 on standard benchmarks and on a RAG test.
    in SFT), in the same format as `sft.py --dataset rag`, and checks the answers.
 
 Usage:
-    python eval_benchmarks.py \
+    python scripts/eval_benchmarks.py \
         --models gpt2 base=runs/tinygpt2_fineweb_edu/models/final_model.pth \
         --out_dir runs/benchmarks
 
     # RAG test for SFT / DPO checkpoints
-    python eval_benchmarks.py --models sft=checkpoints_sft_rag/sft_epoch2.pth --rag_only
+    python scripts/eval_benchmarks.py --models sft=checkpoints_sft_rag/sft_epoch2.pth --rag_only
 
 A model spec is either a HuggingFace name (gpt2, gpt2-medium, ...) or a TinyGPT .pth file
 (TinyGPT2) or .pt file (TinyGPT3), optionally prefixed with "label=".
@@ -37,6 +37,7 @@ DEFAULT_TASKS = "hellaswag,arc_easy,arc_challenge,piqa,winogrande,sciq,lambada_o
 
 # Which metric to show per task. "norm" uses length-normalized accuracy, the usual choice for these tasks.
 TASK_METRICS = {
+    "mmlu": ("acc,none", "MMLU (0-shot)"),
     "hellaswag": ("acc_norm,none", "HellaSwag"),
     "arc_easy": ("acc_norm,none", "ARC-Easy"),
     "arc_challenge": ("acc_norm,none", "ARC-Challenge"),
@@ -46,7 +47,7 @@ TASK_METRICS = {
     "lambada_openai": ("acc,none", "LAMBADA acc"),
     "wikitext": ("word_perplexity,none", "WikiText-2 word PPL"),
 }
-RANDOM_BASELINE = {"hellaswag": 0.25, "arc_easy": 0.25, "arc_challenge": 0.25, "piqa": 0.5,
+RANDOM_BASELINE = {"mmlu": 0.25, "hellaswag": 0.25, "arc_easy": 0.25, "arc_challenge": 0.25, "piqa": 0.5,
                    "winogrande": 0.5, "sciq": 0.25, "lambada_openai": 0.0}
 
 
@@ -143,13 +144,17 @@ def make_tinygpt_lm(path, device, batch_size):
                 for j, x in enumerate(inputs):  # right padding is safe with causal attention
                     batch[j, :len(x)] = torch.tensor(x)
                 with torch.autocast("cuda", dtype=torch.bfloat16, enabled=self.dev.startswith("cuda")):
-                    if hasattr(self.model, "all_logits"):  # TinyGPT3
-                        logits = self.model.all_logits(batch.to(self.dev))
+                    if hasattr(self.model, "trunk"):  # TinyGPT3: hidden states only, logits per answer below
+                        hidden = self.model.norm_f(self.model.trunk(batch.to(self.dev)))
                     else:
                         logits, _, _ = self.model(batch.to(self.dev))
                 for j, i in enumerate(chunk):
                     n, t = len(inputs[j]), torch.tensor(targets[j], device=self.dev)
-                    lp = F.log_softmax(logits[j, n - len(t):n].float(), dim=-1)
+                    if hasattr(self.model, "trunk"):  # big vocab: only the answer positions need logits
+                        row = hidden[j, n - len(t):n].float() @ self.model.lm_head.weight.float().t()
+                    else:
+                        row = logits[j, n - len(t):n].float()
+                    lp = F.log_softmax(row, dim=-1)
                     score = lp.gather(-1, t[:, None]).sum().item()
                     greedy = bool((lp.argmax(-1) == t).all())
                     results[i] = (score, greedy)

@@ -1,7 +1,7 @@
 """Pretrain TinyGPT3 on a tokenized multi-source mix (made by prepare_mix.py).
 
 Runs on one GPU or many. For several GPUs use torchrun, for example:
-    torchrun --standalone --nproc_per_node 4 train_tinygpt3.py \
+    torchrun --standalone --nproc_per_node <number of GPUs> scripts/train_tinygpt3.py \
         --data_dir data/mix --out_dir runs/tinygpt3 --max_tokens 10B
 
 Main features:

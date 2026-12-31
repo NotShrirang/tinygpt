@@ -11,7 +11,7 @@ Writes two files:
 ONNX has no complex type, so RoPE is computed here with real cos/sin instead of the model's complex buffer.
 
 Example:
-    python export_onnx.py --weights tinygpt/weights/tinygpt2_1_chat.pth --out tinygpt/weights/tinygpt2_1_chat
+    python scripts/export_onnx.py --weights tinygpt/weights/tinygpt2_1_chat.pth --out tinygpt/weights/tinygpt2_1_chat
 """
 import argparse
 

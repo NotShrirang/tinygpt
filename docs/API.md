@@ -4,7 +4,7 @@ A production-ready REST API for hosting TinyGPT models with automatic model mana
 
 ## Features
 
-- 🚀 **Model Support**: Hosts TinyGPT2-SFT (`tinygpt2`)
+- 🚀 **Model Support**: Hosts TinyGPT2-SFT (`tinygpt2`). TinyGPT3 is not served by the API yet. Use the Streamlit app or `inference.py` for it.
 - 🔄 **Dynamic Model Loading**: Load/unload models on demand
 - 📊 **Health Monitoring**: Real-time status and performance metrics
 - 🛡️ **Error Handling**: Comprehensive error responses and validation
@@ -19,9 +19,10 @@ A production-ready REST API for hosting TinyGPT models with automatic model mana
 ```bash
 # Install dependencies
 pip install -r requirements.txt
+pip install -e .            # makes `import tinygpt` work from api/
 
-# Start the API server
-python app.py
+# Start the API server (from the repo root)
+python api/app.py
 
 # Access the API at http://localhost:8000
 # Interactive docs at http://localhost:8000/docs
@@ -65,16 +66,16 @@ Returns detailed information about all available models:
 ```json
 [
   {
-    "name": "tinygpt",
-    "description": "Standard 51M parameter GPT model for general story generation",
-    "parameters": "51M",
+    "name": "tinygpt2",
+    "description": "TinyGPT2 instruction fine-tuned on Stanford Alpaca (52K instructions)",
+    "parameters": "95M",
     "loaded": true,
     "config": {
       "vocab_size": 50304,
       "block_size": 512,
-      "n_embd": 512,
-      "n_head": 8,
-      "n_layer": 8
+      "n_embd": 768,
+      "n_head": 12,
+      "n_layer": 12
     }
   }
 ]
@@ -101,7 +102,7 @@ Main endpoint for text generation with comprehensive parameters:
 ```json
 {
   "prompt": "Once upon a time",
-  "model": "tinygpt",
+  "model": "tinygpt2",
   "max_new_tokens": 100,
   "temperature": 0.7,
   "top_k": 50,
@@ -116,7 +117,7 @@ Main endpoint for text generation with comprehensive parameters:
 {
   "generated_text": "Once upon a time, there was a brave little mouse...",
   "prompt": "Once upon a time",
-  "model_used": "tinygpt",
+  "model_used": "tinygpt2",
   "tokens_generated": 45,
   "generation_time": 1.234,
   "tokens_per_second": 36.5,
@@ -201,7 +202,7 @@ console.log(result.generated_text);
 ### Command Line Arguments
 
 ```bash
-python app.py --help
+python api/app.py --help
 
 Options:
   --host TEXT        Host to bind to (default: 0.0.0.0)
@@ -327,7 +328,7 @@ The API provides structured logging for:
 
 ```bash
 # Enable debug logging
-python app.py --reload
+python api/app.py --reload
 
 # Check Docker logs
 docker-compose logs tinygpt-api
@@ -337,7 +338,7 @@ docker-compose logs tinygpt-api
 
 For issues and questions:
 
-- 📖 Check the [main README](./README.md)
+- 📖 Check the [main README](../README.md)
 - 🐛 Open an issue on GitHub
 - 📚 Review the interactive docs at `/docs`
-- 🔍 Use the example client: `python api_client.py`
+- 🔍 Use the example client: `python api/api_client.py`

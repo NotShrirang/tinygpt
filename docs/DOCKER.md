@@ -159,10 +159,10 @@ The production service includes health checks that:
 
 ### Performance Tips
 
-1. **First run**: The first startup may be slow due to model download
-2. **Subsequent runs**: Model weights are cached in the volume
-3. **Memory**: Ensure Docker has enough memory allocated (4GB+ recommended)
-4. **Storage**: The model weights file is ~200MB
+1. **First run**: The app opens TinyGPT3-369M by default and downloads its weights (738 MB) the first time, so the first start is slow.
+2. **Later runs**: Model weights are kept in the volume.
+3. **Memory**: Give Docker 4GB+ of memory. TinyGPT3 runs on CPU, so no GPU is needed.
+4. **Storage**: TinyGPT3 weights are 738 MB. The older model files are between 200 MB and 1.1 GB each.
 
 ## Network Configuration
 

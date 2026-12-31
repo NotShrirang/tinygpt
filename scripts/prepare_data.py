@@ -16,9 +16,9 @@ The next file downloads while the current one is tokenized. Each raw file is
 deleted after use unless --keep_raw is set.
 
 Usage:
-    python prepare_data.py                      # 3B tokens of fineweb-edu sample-10BT
-    python prepare_data.py --tokens 1e9         # smaller run
-    python prepare_data.py --name sample-100BT --tokens 20e9
+    python scripts/prepare_data.py                      # 3B tokens of fineweb-edu sample-10BT
+    python scripts/prepare_data.py --tokens 1e9         # smaller run
+    python scripts/prepare_data.py --name sample-100BT --tokens 20e9
 """
 import os
 import json
