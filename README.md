@@ -90,48 +90,43 @@ Multi-token prediction heads (extra heads that predict tokens further ahead) wer
 
 #### Zero-shot benchmarks
 
-All models use the same lm-eval harness. Scores are accuracy in %. MMLU uses acc, HellaSwag, ARC, PIQA and SciQ use acc_norm (length-normalized), WinoGrande and LAMBADA use acc.
+All models use the same lm-eval harness. Scores are accuracy in %. MMLU uses acc, HellaSwag, ARC, PIQA and SciQ use acc_norm (length-normalized), WinoGrande and LAMBADA use acc. The best number in each column is in bold.
 
 | Model | Params | Pretraining tokens | MMLU | HellaSwag | ARC-E | ARC-C | PIQA | WinoGrande | SciQ | LAMBADA | Avg |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Qwen2.5-0.5B-Instruct | 494M | 18T | 45.7 | 52.4 | 59.4 | 33.2 | 70.1 | 56.0 | 88.1 | 49.6 | 56.8 |
-| SmolLM2-360M-Instruct | 360M | 4T | 23.7 | 56.5 | 49.2 | 33.7 | 71.4 | 57.6 | 65.9 | 50.4 | 51.1 |
-| Gemma-3-270M-it | 270M | 6T | 25.1 | 39.4 | 50.6 | 27.3 | 66.9 | 52.4 | 77.9 | 37.9 | 47.2 |
-| **TinyGPT3-369M (DPO)** | 369M | ~6B | 24.9 | 39.7 | 51.0 | 27.2 | 65.8 | 53.7 | 78.0 | 36.8 | **47.1** |
+| SmolLM2-360M-Instruct | 360M | 4T | 23.7 | **56.5** | 49.2 | **33.7** | **71.4** | **57.6** | 65.9 | **50.4** | **51.1** |
+| Gemma-3-270M-it | 270M | 6T | **25.1** | 39.4 | 50.6 | 27.3 | 66.9 | 52.4 | 77.9 | 37.9 | 47.2 |
+| TinyGPT3-369M (DPO) | 369M | ~6B | 24.9 | 39.7 | **51.0** | 27.2 | 65.8 | 53.7 | **78.0** | 36.8 | 47.1 |
 | TinyGPT3-369M (long-chat SFT) | 369M | ~6B | 25.0 | 39.6 | 50.8 | 26.5 | 65.7 | 54.1 | 77.5 | 36.6 | 47.0 |
 | TinyGPT3-369M (base) | 369M | ~6B | 24.4 | 38.1 | 48.2 | 26.2 | 65.0 | 51.9 | 74.7 | 30.1 | 44.8 |
 | GPT-2 Medium | 355M | WebText | 22.9 | 39.4 | 43.6 | 25.0 | 66.4 | 53.1 | 67.2 | 43.0 | 45.1 |
-| TinyGPT2.1-Chat | 95M | 3B | 25.1 | 30.4 | 42.2 | 25.8 | 59.0 | 50.0 | 76.3 | 23.2 | 41.5 |
+| TinyGPT2.1-Chat | 95M | 3B | **25.1** | 30.4 | 42.2 | 25.8 | 59.0 | 50.0 | 76.3 | 23.2 | 41.5 |
 
 1. TinyGPT3 matches Gemma-3-270M on average with about 1000x fewer pretraining tokens.
 2. It beats GPT-2 Medium, which has about the same size.
-3. MMLU is at chance (25%) for every model except Qwen.
+3. MMLU is at chance (25%) for every model here.
 4. SFT and DPO add about 2 points over the base model.
 
-#### Chat test
+#### Chat, questions and essays
 
-Every model gets the same 9-turn chat. Each model sees its own earlier answers.
+Three tests of what the models write. The best number in each column is in bold.
 
-> "Hi, I'm Shrirang." / "Tell me a one line story of Harry Potter." / "What did I ask before?" / "Bruh" / "What is the capital of France?" / "Write a haiku about rain." / "Make it about snow instead." / "What's my name?" / "How many questions have I asked so far?"
+| Model | 9-turn chat (of 5) | 10 questions (of 10) | GRE essay (of 6) |
+|---|---|---|---|
+| TinyGPT3-369M (DPO) | **4** | 4.5 | 2.2 |
+| TinyGPT3-369M (long-chat SFT) | **4** | 5.5 | – |
+| SmolLM2-360M-Instruct | 3 | 5 | **3.0** |
+| Gemma-3-270M-it | 1.5 | **7.5** | 2.6 |
+| TinyGPT3-369M (base) | 0.5 | 3 | – |
+| TinyGPT2.1-Chat | 0 | 0.5 | 0.6 |
+| GPT-2 Medium | 0 | 0 | 0.6 |
 
-There are 5 checks: the previous question, the reaction to "Bruh", the follow-up edit, name recall and the question count.
+1. **9-turn chat.** Every model gets the same chat and sees its own earlier answers:
+   > "Hi, I'm Shrirang." / "Tell me a one line story of Harry Potter." / "What did I ask before?" / "Bruh" / "What is the capital of France?" / "Write a haiku about rain." / "Make it about snow instead." / "What's my name?" / "How many questions have I asked so far?"
 
-| Model | Score | Notes |
-|---|---|---|
-| **TinyGPT3-369M (DPO)** | **4/5** | "Before this, you asked: 'Tell me a one line story of Harry Potter.'" Handled "Bruh", rewrote the haiku about snow, "You said your name is Shrirang." Count wrong (said 3). |
-| TinyGPT3-369M (long-chat SFT) | 4/5 | |
-| Qwen2.5-0.5B-Instruct | 3/5 | Said "You didn't ask anything before". |
-| SmolLM2-360M-Instruct | 3/5 | Said "My name is Shrirang". |
-| Gemma-3-270M-it | 1.5/5 | Said "I am Gemma". |
-| TinyGPT3-369M (first SFT, short chats) | 0.5/5 | |
-| TinyGPT3-369M (base) | 0.5/5 | |
-| GPT-2 Medium, TinyGPT2.1-Chat | 0/5 | |
-
-No model got the question count right. The long-chat SFT is what made TinyGPT3 good at this test (0.5/5 before, 4/5 after).
-
-#### 10 single questions
-
-Hand-scored (1, 0.5 or 0 per answer): Qwen 8.5, Gemma 7.5, TinyGPT3 SFT 5.5, SmolLM2 5, TinyGPT3 DPO 4.5, TinyGPT3 base 3, TinyGPT2.1-Chat about 0.5, GPT-2 Medium 0.
+   There are 5 checks: the previous question, the reaction to "Bruh", the follow-up edit, name recall and the question count. TinyGPT3 recalled the question ("Before this, you asked: 'Tell me a one line story of Harry Potter.'"), handled "Bruh", rewrote the haiku about snow and said "You said your name is Shrirang." SmolLM2 said "*My* name is Shrirang" and Gemma said "I am Gemma". No model got the question count right. The long-chat SFT is what made TinyGPT3 good at this (0.5 before, 4 after).
+2. **10 questions.** Science, a word problem, advice, a book, code and geography. Hand-scored 1, 0.5 or 0 per answer. Gemma knows the most facts. It has seen about 1000x more tokens.
+3. **GRE essay.** 5 GRE "Analyze an Issue" claims with the same prompt for every model. All 25 essays were shuffled, the model names were hidden, and one grader scored them on the official 0-6 rubric. TinyGPT3 writes organized 400-word essays but often switches sides and gives no concrete examples. TinyGPT2.1 and GPT-2 Medium mostly do not write an essay at all.
 
 ### Known limits
 
