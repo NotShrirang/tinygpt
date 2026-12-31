@@ -144,8 +144,9 @@ def is_valid_json(path):
         return False
 
 
-def is_valid_file(path):
-    return is_valid_json(path) if path.endswith(".json") else is_valid_weights(path)
+def is_valid_file(path, kind_from=None):
+    """Check a file. kind_from is the name that decides the type (the final name for a .part file)."""
+    return is_valid_json(path) if (kind_from or path).endswith(".json") else is_valid_weights(path)
 
 
 def required_files(model_name):
@@ -164,9 +165,12 @@ def download_file(url, local_path):
     # a half-written file at local_path, which would look "available" but fail to load.
     part_path = local_path + ".part"
 
-    with requests.get(url, stream=True) as r:
+    # Ask for the raw file. Hugging Face may gzip text files like the tokenizer JSON, and then
+    # content-length is the compressed size, which never matches the bytes we receive.
+    with requests.get(url, stream=True, headers={"Accept-Encoding": "identity"}, timeout=60) as r:
         r.raise_for_status()
-        total_size = int(r.headers.get("content-length", 0))
+        compressed = r.headers.get("content-encoding", "identity") != "identity"
+        total_size = 0 if compressed else int(r.headers.get("content-length", 0))
 
         progress_bar = st.progress(0)
         status_text = st.empty()
@@ -184,7 +188,7 @@ def download_file(url, local_path):
         progress_bar.empty()
         status_text.empty()
 
-    if (total_size and downloaded != total_size) or not is_valid_file(part_path):
+    if (total_size and downloaded != total_size) or not is_valid_file(part_path, kind_from=local_path):
         os.remove(part_path)
         raise IOError(f"Download incomplete ({downloaded / 1024 / 1024:.1f} MB). Please try again.")
     os.replace(part_path, local_path)
