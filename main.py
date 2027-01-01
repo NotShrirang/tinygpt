@@ -23,12 +23,13 @@ def hf_file(name):
 
 
 MODEL_CONFIGS = {
-    "TinyGPT3-369M": {
+    "TinyGPT3.5-369M": {
         "family": "tinygpt3",
-        **hf_file("tinygpt3_369m_dpo.pt"),
+        **hf_file("tinygpt3_5_369m_chat.pt"),
         "tokenizer": hf_file("tinygpt3_tokenizer.json"),
-        "description": "369M hybrid model (Gated DeltaNet + gated attention). Instruction-tuned on long "
-                       "multi-turn chats, then DPO. Remembers what you said earlier in the chat.",
+        "description": "369M hybrid model (Gated DeltaNet + gated attention), pretrained on about 10B tokens. "
+                       "Tuned on long multi-turn chats and instruction following, then DPO. Remembers what you "
+                       "said earlier in the chat and follows format rules.",
         "chat": True,
     },
     "TinyGPT2.1-Chat": {
@@ -486,7 +487,7 @@ else:
 
 
 with st.expander("Model Information", expanded=False):
-    st.subheader("TinyGPT3-369M")
+    st.subheader("TinyGPT3.5-369M")
     col_a, col_b = st.columns(2)
     with col_a:
         st.write("- **Parameters**: ~369M")
@@ -498,9 +499,9 @@ with st.expander("Model Information", expanded=False):
     with col_b:
         st.write("- **Tokenizer**: SmolLM2, 49,152 tokens")
         st.write("- **Context**: 2048 tokens")
-        st.write("- **Pretraining**: about 6B tokens of educational web text, general web, code, math, "
+        st.write("- **Pretraining**: about 10B tokens of educational web text, general web, code, math, "
                  "synthetic textbooks and chat")
-        st.write("- **Fine-tuning**: SFT on long multi-turn chats, then DPO")
+        st.write("- **Fine-tuning**: SFT on long multi-turn chats and instruction following, then DPO")
         st.write("- **Prompt Format**: ChatML (`<|im_start|>user ... <|im_end|>`), no system prompt")
 
     st.divider()

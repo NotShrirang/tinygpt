@@ -1,18 +1,18 @@
 """TinyGPT in the terminal. Chat with any TinyGPT model, in a Claude Code style interface.
 
-Run it with no arguments. It opens the model you used last time (TinyGPT3-369M the first
+Run it with no arguments. It opens the model you used last time (TinyGPT3.5-369M the first
 time, downloaded from Hugging Face if it is missing). Type / to see the commands, and use
 /model to switch models.
 
 Supported models:
-1. TinyGPT3-369M, TinyGPT (TinyStories), TinyGPT2, TinyGPT2.1 and their fine-tunes (released
-   weights in tinygpt/weights).
+1. TinyGPT3.5-369M, TinyGPT3-369M, TinyGPT (TinyStories), TinyGPT2, TinyGPT2.1 and their
+   fine-tunes (released weights in tinygpt/weights).
 2. Local TinyGPT3 checkpoints found under runs/tinygpt3*/models/.
 3. Any other checkpoint with --checkpoint or /model <path>. The model type is detected from the file.
 
 Examples:
     python inference.py
-    python inference.py --model TinyGPT3-369M
+    python inference.py --model TinyGPT3.5-369M
     python inference.py --checkpoint runs/tinygpt3_sft/models/tinygpt3_sft_final.pt
     python inference.py --model TinyGPT2.1 --prompt "The capital of France is"
     python inference.py --model TinyGPT2.1-RAG --doc notes.txt --prompt "When was it founded?"
@@ -60,7 +60,7 @@ TINYGPT3_TOKENIZER = "tinygpt3_tokenizer.json"  # same tokenizer, saved next to 
 USER_DIR = os.path.expanduser("~/.tinygpt")
 SETTINGS_FILE = os.path.join(USER_DIR, "settings.json")
 HISTORY_FILE = os.path.join(USER_DIR, "history")
-DEFAULT_MODEL = "TinyGPT3-369M"
+DEFAULT_MODEL = "TinyGPT3.5-369M"
 ACCENT = "#d97757"
 MODES = ["chat", "instruction", "raw"]
 
@@ -71,9 +71,12 @@ SAMPLING_TINYGPT3 = dict(temperature=0.7, top_k=20, top_p=0.8, presence_penalty=
 
 # template: "alpaca" (### Instruction / ### Response), "chatml" (<|im_start|>), or None (text completion only).
 # extra: other files to download with the weights.
+# tools: the model was trained to call web_search, so the tool is on by default (see /tools).
 RELEASED_MODELS = [
+    dict(name="TinyGPT3.5-369M", file="tinygpt3_5_369m_chat.pt", template="chatml", extra=[TINYGPT3_TOKENIZER],
+         tools=True, desc="369M hybrid · chat assistant with web search, 10B tokens, SFT + DPO"),
     dict(name="TinyGPT3-369M", file="tinygpt3_369m_dpo.pt", template="chatml", extra=[TINYGPT3_TOKENIZER],
-         desc="369M hybrid · chat assistant, SFT + DPO"),
+         desc="369M hybrid · chat assistant, 6B tokens, SFT + DPO"),
     dict(name="TinyGPT2.1-Chat", file="tinygpt2_1_chat.pth", template="alpaca", rag=True,
          desc="95M · general chat, can also answer from documents"),
     dict(name="TinyGPT2.1-RAG", file="tinygpt2_1_rag.pth", template="alpaca", rag=True, rag_only=True,
@@ -227,12 +230,35 @@ def released_entries():
     return out
 
 
+# Local training runs with a proper name (TinyGPT<version>-<stage>). Shown first, when the file exists.
+# Other TinyGPT3 checkpoints under runs/ are still listed below them with generic names.
+LOCAL_MODELS = [
+    ("TinyGPT3.5-Chat", "runs/tinygpt3_5_dpo/models/tinygpt3_dpo_final.pt", "369M hybrid · 10B base, SFT + DPO"),
+    ("TinyGPT3.5-SFT", "runs/tinygpt3_5_sft/models/tinygpt3_sft_final.pt", "369M hybrid · 10B base, SFT only"),
+    ("TinyGPT3.5-Base", "runs/tinygpt3_full/models/tinygpt3_base_final.pt", "369M hybrid · 10B base, text completion"),
+    ("TinyGPT3-Chat-Search", "runs/tinygpt3_skills_dpo/models/tinygpt3_dpo_final.pt",
+     "369M hybrid · TinyGPT3-Chat + search, documents and summaries"),
+    ("TinyGPT3-SFT", "runs/tinygpt3_sft_long/models/tinygpt3_sft_final.pt", "369M hybrid · 6B base, long-chat SFT"),
+]
+# Models trained to call web_search. The tool is on by default for them (change it with /tools).
+TOOL_MODELS = {"TinyGPT3.5-Chat", "TinyGPT3.5-SFT", "TinyGPT3-Chat-Search"}
+
+
 def local_tinygpt3_entries():
-    """TinyGPT3 checkpoints on this machine, newest first. Released files are listed separately."""
+    """TinyGPT3 checkpoints on this machine: named runs first, then the rest newest first.
+    Released files are listed separately."""
     released = {m["file"] for m in RELEASED_MODELS}
+    out, names, named_paths = [], set(), set()
+    for name, rel, desc in LOCAL_MODELS:
+        p = os.path.join(ROOT, rel)
+        if os.path.isfile(p):
+            out.append(dict(name=name, path=p, template="chatml" if "Base" not in name else None,
+                            tools=name in TOOL_MODELS, desc=f"{desc} · local"))
+            names.add(name)
+            named_paths.add(os.path.realpath(p))
     paths = glob.glob(os.path.join(ROOT, "runs", "tinygpt3*", "models", "*.pt"))
     paths += [p for p in glob.glob(os.path.join(WEIGHTS_DIR, "tinygpt3*.pt")) if os.path.basename(p) not in released]
-    out, names = [], set()
+    paths = [p for p in paths if os.path.realpath(p) not in named_paths]
     for p in sorted(set(paths), key=os.path.getmtime, reverse=True):
         base = os.path.basename(p)
         run = os.path.basename(os.path.dirname(os.path.dirname(p)))
@@ -726,8 +752,9 @@ class Session:
         self.transcript = []  # everything said, for /save
         self.last_input = None
         self.ctx_used = 0
-        # Web search tool for TinyGPT3. Off by default: the current models were not trained on tool
-        # use, so with the tool prompt they call it for every message, even "Hi".
+        # Web search tool for TinyGPT3. None means "the model's default": on for models trained on
+        # tool use (TOOL_MODELS), off for the others, which call it for every message, even "Hi".
+        # /tools on|off or --tools / --no-tools override it.
         self.tools = args.tools
 
     def load(self, entry, announce=True):
@@ -790,7 +817,9 @@ class Session:
     @property
     def tools_active(self):
         """The web search tool is offered to TinyGPT3-style (chatml) models in chat and instruction mode."""
-        return self.tools and self.lm is not None and self.lm.template == "chatml" and self.mode != "raw"
+        if self.lm is None or self.lm.template != "chatml" or self.mode == "raw":
+            return False
+        return self.tools if self.tools is not None else self.lm.entry.get("tools", False)
 
     def effective_system(self):
         if not self.tools_active:
@@ -1056,7 +1085,9 @@ def cmd_tools(s, arg):
         return info("Usage: /tools on  or  /tools off", "red")
     if s.lm.template != "chatml":
         return info(f"{s.lm.name} has no tool format. Use /search <question> to answer from web results.", "yellow")
-    info(f"Web search tool: {'on' if s.tools else 'off'}" + (" (not used in raw mode)" if s.tools and s.mode == "raw" else ""))
+    on = s.tools if s.tools is not None else s.lm.entry.get("tools", False)
+    info(f"Web search tool: {'on' if on else 'off'}" + (" (model default)" if s.tools is None else "")
+         + (" (not used in raw mode)" if on and s.mode == "raw" else ""))
 
 
 @command("search", "Search the web now, then answer from the results", "/search <question>")
@@ -1268,8 +1299,9 @@ def main():
     p.add_argument("--presence_penalty", type=float, default=None, help="Default: per model")
     p.add_argument("--system", default=None, help="System prompt")
     p.add_argument("--device", default=None, help="cuda or cpu (default: cuda if available)")
-    p.add_argument("--tools", action="store_true",
-                   help="Let TinyGPT3 call the web search tool itself (off by default; /search always works)")
+    p.add_argument("--tools", action=argparse.BooleanOptionalAction, default=None,
+                   help="Let TinyGPT3 call the web search tool itself. Default: on for models trained on "
+                        "tool use (TinyGPT3.5), off for the others. /search always works.")
     args = p.parse_args()
 
     if args.list:

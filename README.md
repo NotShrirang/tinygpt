@@ -2,7 +2,7 @@
 
 # TinyGPT 🤖
 
-> **NEW: TinyGPT3-369M is here!** 🎉 A 369M parameter hybrid model (Gated DeltaNet + gated attention, the same layout as Qwen3.5). It was pretrained on about 6B tokens, then tuned on long multi-turn chats and aligned with DPO. It matches Gemma-3-270M on zero-shot benchmarks with about 1000x fewer pretraining tokens, and it remembers what you said earlier in a chat. It runs on CPU. [Try it out!](https://tinygpt.streamlit.app/)
+> **NEW: TinyGPT3.5-369M is here!** 🎉 A 369M parameter hybrid model (Gated DeltaNet + gated attention, the same layout as Qwen3.5). It was pretrained on about 10B tokens, then tuned on long multi-turn chats and instruction following, and aligned with DPO. It beats Gemma-3-270M on zero-shot benchmarks with about 600x fewer pretraining tokens. It remembers what you said earlier in a chat, follows system prompts and format rules, and decides by itself when to search the web. It runs on CPU. [Try it out!](https://tinygpt.streamlit.app/)
 
 [![GitHub stars](https://img.shields.io/github/stars/NotShrirang/tinygpt?style=social)](https://github.com/NotShrirang/tinygpt/stargazers)
 [![GitHub forks](https://img.shields.io/github/forks/NotShrirang/tinygpt?style=social)](https://github.com/NotShrirang/tinygpt/network/members)
@@ -31,7 +31,8 @@
 
 | Model | Params | Pretraining data | Fine-tuned variants |
 |---|---|---|---|
-| **TinyGPT3-369M** (newest) | 369M | Web, code, math and chat mix (~6B tokens) | SFT on long chats, then DPO |
+| **TinyGPT3.5-369M** (newest) | 369M | Web, code, math and chat mix (~10B tokens) | SFT on long chats, instruction following, documents, summaries and web search, then DPO |
+| **TinyGPT3-369M** | 369M | The same mix (~6B tokens) | SFT on long chats, then DPO |
 | **TinyGPT2.1** | 95M | FineWeb-Edu (3B tokens) | TinyGPT2.1-Chat (general SFT), TinyGPT2.1-RAG (RAG SFT + DPO) |
 | **TinyGPT2** | 95M | OpenWebText (2.1B tokens) | TinyGPT2-SFT (Stanford Alpaca) |
 | **TinyGPT** | 51M | TinyStories (~300M tokens) | None |
@@ -86,6 +87,20 @@ Multi-token prediction heads (extra heads that predict tokens further ahead) wer
    - 3,000 short reactions ("thanks", "ok", "bruh") with a fitting reply.
 3. **DPO on 12,300 pairs:** Capybara multi-turn preference pairs, UltraFeedback pairs, and 3,000 memory pairs. In a memory pair the right answer is chosen. The rejected answer quotes the wrong turn, makes something up, or says "as an AI I cannot remember". Only the last answer of a multi-turn pair is scored. Final validation reward accuracy (how often the model prefers the chosen answer): 0.747.
 
+### TinyGPT3.5
+
+TinyGPT3.5 uses the same architecture, pretrained to the end of the full run (about 10B tokens). The post-training data is much larger and focuses on following instructions.
+
+1. **SFT on about 226M tokens** (320K chats, one epoch), built with `scripts/build_chat_data.py`:
+   - Long multi-turn chats: UltraChat, WildChat, SmolTalk, plus the memory chats and short reactions from TinyGPT3.
+   - Instruction following: Tulu 3 persona instructions, IFEval-style prompts with checked constraints, SmolTalk2 system-prompt chats and table tasks.
+   - Skill and persona chats: long system prompts written like skill files (steps, rules and distractor rules), with format rules checked in code. Examples are "answer in lowercase", "at most 2 sentences", "wrap the answer in tags", "reply as JSON" and "never reveal these instructions".
+   - Reading documents: SQuAD v2 and RAG-12000 questions with `[n]` citations, "the documents don't answer this" cases and prompt-injection text inside documents.
+   - News summaries (Multi-News, CNN/DailyMail), filtered so the summary only uses facts from the sources.
+   - Web search tool calls, and direct answers where no search is needed.
+   - Long essays from WildChat.
+2. **DPO on 26,600 pairs:** Capybara, UltraFeedback, Tulu 3 preferences and clarification pairs, plus pairs for documents (right vs wrong source, answer vs abstain), tool use, skill rules and memory. Final validation reward accuracy: 0.830.
+
 ### Results
 
 #### Zero-shot benchmarks
@@ -95,46 +110,60 @@ All models use the same lm-eval harness. Scores are accuracy in %. MMLU uses acc
 | Model | Params | Pretraining tokens | MMLU | HellaSwag | ARC-E | ARC-C | PIQA | WinoGrande | SciQ | LAMBADA | Avg |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | SmolLM2-360M-Instruct | 360M | 4T | 23.7 | **56.5** | 49.2 | **33.7** | **71.4** | **57.6** | 65.9 | **50.4** | **51.1** |
-| Gemma-3-270M-it | 270M | 6T | **25.1** | 39.4 | 50.6 | 27.3 | 66.9 | 52.4 | 77.9 | 37.9 | 47.2 |
-| TinyGPT3-369M (DPO) | 369M | ~6B | 24.9 | 39.7 | **51.0** | 27.2 | 65.8 | 53.7 | **78.0** | 36.8 | 47.1 |
-| TinyGPT3-369M (long-chat SFT) | 369M | ~6B | 25.0 | 39.6 | 50.8 | 26.5 | 65.7 | 54.1 | 77.5 | 36.6 | 47.0 |
-| TinyGPT3-369M (base) | 369M | ~6B | 24.4 | 38.1 | 48.2 | 26.2 | 65.0 | 51.9 | 74.7 | 30.1 | 44.8 |
+| TinyGPT3.5-Base | 369M | ~10B | **25.6** | 43.3 | **53.5** | 28.4 | 67.5 | 54.1 | 78.5 | 40.6 | 48.9 |
+| **TinyGPT3.5-Chat** | 369M | ~10B | 25.4 | 43.6 | 53.0 | 29.5 | 67.5 | 54.6 | 78.7 | 39.0 | 48.9 |
+| TinyGPT3.5-SFT | 369M | ~10B | 25.5 | 43.2 | 52.6 | 30.0 | 67.6 | 54.2 | **79.0** | 37.8 | 48.7 |
+| Gemma-3-270M-it | 270M | 6T | 25.1 | 39.4 | 50.6 | 27.3 | 66.9 | 52.4 | 77.9 | 37.9 | 47.2 |
+| TinyGPT3-Chat | 369M | ~6B | 24.9 | 39.7 | 51.0 | 27.2 | 65.8 | 53.7 | 78.0 | 36.8 | 47.1 |
+| TinyGPT3-SFT | 369M | ~6B | 25.0 | 39.6 | 50.8 | 26.5 | 65.7 | 54.1 | 77.5 | 36.6 | 47.0 |
+| TinyGPT3-Chat-Search | 369M | ~6B | 24.4 | 39.8 | 49.9 | 27.3 | 66.0 | 53.6 | 77.9 | 36.6 | 46.9 |
+| TinyGPT3-Base | 369M | ~6B | 24.4 | 38.1 | 48.2 | 26.2 | 65.0 | 51.9 | 74.7 | 30.1 | 44.8 |
 | GPT-2 Medium | 355M | WebText | 22.9 | 39.4 | 43.6 | 25.0 | 66.4 | 53.1 | 67.2 | 43.0 | 45.1 |
-| TinyGPT2.1-Chat | 95M | 3B | **25.1** | 30.4 | 42.2 | 25.8 | 59.0 | 50.0 | 76.3 | 23.2 | 41.5 |
+| TinyGPT2.1-Chat | 95M | 3B | 25.1 | 30.4 | 42.2 | 25.8 | 59.0 | 50.0 | 76.3 | 23.2 | 41.5 |
 
-1. TinyGPT3 matches Gemma-3-270M on average with about 1000x fewer pretraining tokens.
-2. It beats GPT-2 Medium, which has about the same size.
-3. MMLU is at chance (25%) for every model here.
-4. SFT and DPO add about 2 points over the base model.
+Model names follow `TinyGPT<version>-<stage>`. **Base** is pretrained only, **SFT** is after supervised fine-tuning, and **Chat** is after SFT and DPO. A tag such as **-Search** marks one extra skill added on top of Chat. TinyGPT3.5 is the same architecture with a longer pretraining run (~10B tokens) and much larger post-training. The released TinyGPT3.5-369M (`tinygpt3_5_369m_chat.pt`) is TinyGPT3.5-Chat, and TinyGPT3-369M (`tinygpt3_369m_dpo.pt`) is TinyGPT3-Chat.
+
+1. TinyGPT3.5-Chat beats Gemma-3-270M on average with about 600x fewer pretraining tokens, and is 1.8 points above TinyGPT3-Chat.
+2. TinyGPT3.5-Base gains 4 points on average over TinyGPT3-Base (~6B tokens), and up to 10 points on LAMBADA.
+3. SFT and DPO keep the scores of the base model (48.9 for both TinyGPT3.5-Base and TinyGPT3.5-Chat).
+4. TinyGPT3 beats GPT-2 Medium, which has about the same size.
+5. MMLU is near chance (25%) for every model here.
 
 #### Chat, questions and essays
 
-Three tests of what the models write. The best number in each column is in bold.
+Tests of what the models write. The best number in each column is in bold. Web search and documents were only tested on TinyGPT3 models.
 
-| Model | 9-turn chat (of 5) | 10 questions (of 10) | GRE essay (of 6) |
-|---|---|---|---|
-| TinyGPT3-369M (DPO) | **4** | 4.5 | 2.2 |
-| TinyGPT3-369M (long-chat SFT) | **4** | 5.5 | – |
-| SmolLM2-360M-Instruct | 3 | 5 | **3.0** |
-| Gemma-3-270M-it | 1.5 | **7.5** | 2.6 |
-| TinyGPT3-369M (base) | 0.5 | 3 | – |
-| TinyGPT2.1-Chat | 0 | 0.5 | 0.6 |
-| GPT-2 Medium | 0 | 0 | 0.6 |
+| Model | 9-turn chat (of 5) | 10 questions (of 10) | GRE essay (of 6) | Web search (of 12) | Documents (of 3) |
+|---|---|---|---|---|---|
+| **TinyGPT3.5-Chat** | 4 | 7 | 2.3 | 11 | 1.5 |
+| TinyGPT3.5-SFT | 4 | **7.5** | 1.9 | 11 | **3** |
+| TinyGPT3-Chat-Search | **4.5** | 7 | 1.5 | **12** | 1 |
+| TinyGPT3-Chat | 4 | 4.5 | 1.6 | 2 | 2 |
+| TinyGPT3-SFT | 4 | 5.5 | – | – | – |
+| SmolLM2-360M-Instruct | 3 | 5 | **2.5** | – | – |
+| Gemma-3-270M-it | 1.5 | **7.5** | 2.4 | – | – |
+| TinyGPT3-Base | 0.5 | 3 | – | – | – |
+| TinyGPT2.1-Chat | 0 | 0.5 | 0.2 | – | – |
+| GPT-2 Medium | 0 | 0 | 0.2 | – | – |
 
 1. **9-turn chat.** Every model gets the same chat and sees its own earlier answers:
    > "Hi, I'm Shrirang." / "Tell me a one line story of Harry Potter." / "What did I ask before?" / "Bruh" / "What is the capital of France?" / "Write a haiku about rain." / "Make it about snow instead." / "What's my name?" / "How many questions have I asked so far?"
 
-   There are 5 checks: the previous question, the reaction to "Bruh", the follow-up edit, name recall and the question count. TinyGPT3 recalled the question ("Before this, you asked: 'Tell me a one line story of Harry Potter.'"), handled "Bruh", rewrote the haiku about snow and said "You said your name is Shrirang." SmolLM2 said "*My* name is Shrirang" and Gemma said "I am Gemma". No model got the question count right. The long-chat SFT is what made TinyGPT3 good at this (0.5 before, 4 after).
-2. **10 questions.** Science, a word problem, advice, a book, code and geography. Hand-scored 1, 0.5 or 0 per answer. Gemma knows the most facts. It has seen about 1000x more tokens.
-3. **GRE essay.** 5 GRE "Analyze an Issue" claims with the same prompt for every model. All 25 essays were shuffled, the model names were hidden, and one grader scored them on the official 0-6 rubric. TinyGPT3 writes organized 400-word essays but often switches sides and gives no concrete examples. TinyGPT2.1 and GPT-2 Medium mostly do not write an essay at all.
+   There are 5 checks: the previous question, the reaction to "Bruh", the follow-up edit, name recall and the question count. TinyGPT3 recalled the question ("Before this, you asked: 'Tell me a one line story of Harry Potter.'"), handled "Bruh", rewrote the haiku about snow and said "You said your name is Shrirang." SmolLM2 said "*My* name is Shrirang" and Gemma said "I am Gemma". TinyGPT3-Chat-Search is the only one that got the question count right ("You've asked me 3 questions so far, not counting this one."). The long-chat SFT is what made TinyGPT3 good at this (0.5 for TinyGPT3-Base, 4 for TinyGPT3-SFT).
+   Both TinyGPT3.5 models passed every check except the question count.
+2. **10 questions.** Science, a word problem, advice, a book, code and geography. Hand-scored 1, 0.5 or 0 per answer, one answer per question. Gemma knows the most facts. It has seen about 1000x more tokens. TinyGPT3.5 answers most questions well but still says the capital of Australia is Sydney.
+3. **GRE essay.** 5 GRE "Analyze an Issue" claims with the same prompt for every model. All 40 essays were shuffled, the model names were hidden, and one grader scored them on the official 0-6 rubric. TinyGPT3.5-Chat comes close to SmolLM2 and Gemma. TinyGPT3 writes organized 400-500 word essays but often switches sides, repeats itself and gives few concrete examples. TinyGPT2.1 and GPT-2 Medium mostly do not write an essay at all.
+4. **Web search.** 12 test messages with the search tool turned on. A good answer searches for the weather, sports results, prices, the current CEO of a company and this week's news, and answers "Hi!", "How are you?", a haiku, 15 × 4 and "Explain photosynthesis" directly. TinyGPT3-Chat-Search got all 12. TinyGPT3.5 got 11: it mishandled 15 × 4 (TinyGPT3.5-Chat called a tool that does not exist). TinyGPT3-Chat got about 2: it made up the weather and prices, and called the search tool for "Hi!".
+5. **Documents.** 3 questions with short numbered documents. One of them is not answered by the documents. Only TinyGPT3.5-SFT said "The documents don't answer this question." The others answered from an unrelated document.
 
 ### Known limits
 
-1. **Facts:** it makes up details on knowledge questions. It is a small model with little pretraining.
+1. **Facts:** it makes up details on knowledge questions. It is a small model with little pretraining. Use the web search tool for facts.
 2. **Counting:** it cannot count turns reliably.
-3. **Summaries of many sources:** it copies the sources one by one instead of merging them.
+3. **Documents:** it often quotes the wrong sentence or answers when the documents do not have the answer.
 4. **Essays** (for example GRE-style): well structured (intro, body, conclusion, 300-500 words), but generic.
-5. **Tools:** it was not trained for tool use yet.
+5. **Code:** it writes common snippets (prime check, merge sort, two sum) correctly, but new logic is often wrong, and its explanations of the code are often wrong.
+6. **Tools:** TinyGPT3.5 calls web search on its own. TinyGPT3-369M was not trained for tool use.
 
 ### Runs on CPU
 
@@ -176,11 +205,11 @@ The editable install makes `import tinygpt` work from `scripts/` and `api/`. The
 
 Run all scripts from the repo root, for example `python scripts/train_tinygpt3.py`. The default paths in the scripts (`data/`, `runs/`, `tinygpt/weights/`) are relative to the repo root.
 
-The apps download the weights from Hugging Face the first time you pick a model. To download the TinyGPT3 files yourself:
+The apps download the weights from Hugging Face the first time you pick a model. To download the TinyGPT3.5 files yourself:
 
 ```bash
 mkdir -p tinygpt/weights
-wget -P tinygpt/weights https://huggingface.co/NotShrirang/tinygpt/resolve/main/tinygpt3_369m_dpo.pt
+wget -P tinygpt/weights https://huggingface.co/NotShrirang/tinygpt/resolve/main/tinygpt3_5_369m_chat.pt
 wget -P tinygpt/weights https://huggingface.co/NotShrirang/tinygpt/resolve/main/tinygpt3_tokenizer.json
 ```
 
@@ -194,7 +223,7 @@ See [`tinygpt/weights/README.md`](tinygpt/weights/README.md) for the list of all
 streamlit run main.py
 ```
 
-TinyGPT3-369M is the default model. It opens a chat interface that keeps the full chat history, with a **New chat** button in the top right corner. The older models are still in the model list. The app can stream answers, change the sampling settings, and take documents for the TinyGPT2.1 RAG models.
+TinyGPT3.5-369M is the default model. It opens a chat interface that keeps the full chat history, with a **New chat** button in the top right corner. The older models are still in the model list. The app can stream answers, change the sampling settings, and take documents for the TinyGPT2.1 RAG models.
 
 ### Python
 
@@ -203,7 +232,7 @@ import torch
 from tokenizers import Tokenizer
 from tinygpt.tinygpt3 import TinyGPT3
 
-model = TinyGPT3.from_checkpoint("tinygpt/weights/tinygpt3_369m_dpo.pt", "cpu")
+model = TinyGPT3.from_checkpoint("tinygpt/weights/tinygpt3_5_369m_chat.pt", "cpu")
 tok = Tokenizer.from_file("tinygpt/weights/tinygpt3_tokenizer.json")
 
 prompt = "<|im_start|>user\nWhy is the sky blue?<|im_end|>\n<|im_start|>assistant\n"
@@ -223,7 +252,7 @@ print(tok.decode(out[0, ids.shape[1]:].tolist(), skip_special_tokens=True))
 python inference.py
 ```
 
-A terminal chat for all models. It opens the model you used last time (TinyGPT3-369M the first time, downloaded from Hugging Face if missing).
+A terminal chat for all models. It opens the model you used last time (TinyGPT3.5-369M the first time, downloaded from Hugging Face if missing).
 
 - Type `/` to see the commands in a dropdown. Tab completes commands and model names.
 - Esc stops an answer. Esc then Enter adds a new line. A status bar shows the model, mode and context use.
@@ -244,11 +273,12 @@ A terminal chat for all models. It opens the model you used last time (TinyGPT3-
 | `/save [file]` | Save the chat to a markdown file |
 | `/quit` | Exit |
 
-Web search is off by default for TinyGPT3, because the model was not trained on tool use. Turn it on with `/tools on` or `--tools`. Search needs no API key: it uses DuckDuckGo, with Wikipedia and Google News as fallbacks.
+Web search is on by default for TinyGPT3.5. The model decides by itself when to search, and answers greetings and simple questions directly. It is off by default for TinyGPT3-369M, because that model was not trained on tool use. Change it with `/tools on|off` or `--tools` / `--no-tools`. Search needs no API key: it uses DuckDuckGo, with Wikipedia and Google News as fallbacks.
 
 ```bash
 python inference.py --list                                    # list the models
-python inference.py --model TinyGPT3-369M                     # the released TinyGPT3
+python inference.py --model TinyGPT3.5-369M                   # the newest release
+python inference.py --model TinyGPT3-369M                     # the earlier TinyGPT3 release
 python inference.py --checkpoint path/to/any_checkpoint.pt    # any TinyGPT / TinyGPT2 / TinyGPT3 file
 python inference.py --model TinyGPT2.1 --prompt "The capital of France is"   # one prompt, then exit
 
